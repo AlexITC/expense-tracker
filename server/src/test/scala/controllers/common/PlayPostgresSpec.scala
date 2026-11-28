@@ -36,7 +36,9 @@ trait PlayPostgresSpec extends PlayAPISpec with GuiceOneServerPerSuite {
     val map = Map(
       "db.default.username" -> container.username,
       "db.default.password" -> container.password,
-      "db.default.url" -> container.jdbcUrl
+      "db.default.url" -> container.jdbcUrl,
+      // tests talk plain http
+      "play.http.session.secure" -> "false"
     )
 
     Configuration.from(map).withFallback(Configuration.load(env))

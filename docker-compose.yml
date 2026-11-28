@@ -47,6 +47,8 @@ services:
       APP_ALLOWED_HOST_2: localhost:8080
       APP_ALLOWED_ORIGIN_1: http://localhost:8080
       WEBAPP_HOST: http://localhost:8080
+      # the local stack uses http, the session cookie is https-only by default
+      PLAY_SESSION_SECURE: "false"
       # --- AWS-backed features: "mock" (default, no AWS) or "real" ---
       TEXTRACT_MODE: ${TEXTRACT_MODE:-mock}
       BEDROCK_MODE: ${BEDROCK_MODE:-mock}
