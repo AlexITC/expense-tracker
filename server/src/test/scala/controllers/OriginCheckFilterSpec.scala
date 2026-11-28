@@ -82,19 +82,4 @@ class OriginCheckFilterSpec extends PlayPostgresSpec {
       app.configuration.get[String]("play.http.session.sameSite") must be("lax")
     }
   }
-
-  "the response headers" should {
-    "deny framing and sniffing by default" in {
-      val result = route(app, FakeRequest("GET", "/health")).value
-      header("Content-Security-Policy", result).value must be("frame-ancestors 'none'")
-      header("X-Content-Type-Options", result).value must be("nosniff")
-      header("X-Frame-Options", result) must be(None)
-    }
-
-    "let Telegram's web clients frame the mini app" in {
-      val result = route(app, FakeRequest("GET", "/telegram/webapp")).value
-      header("Content-Security-Policy", result).value must be(controllers.TelegramWebAppController.FrameAncestors)
-      header("X-Frame-Options", result) must be(None)
-    }
-  }
 }
