@@ -57,6 +57,9 @@
   </script>
   } else {
   <div id="telegram-init-data" data-value="@initData" style="display:none"></div>
+  <div id="merchants-data" data-value="@play.api.libs.json.Json.toJson(merchants)" style="display:none"></div>
+  <div id="categories-data" data-value="@play.api.libs.json.Json.toJson(categories)" style="display:none"></div>
+  <div id="merchant-default-categories-data" data-value="@play.api.libs.json.Json.toJson(merchantDefaultCategories)" style="display:none"></div>
 
   <form id="expense-form">
     <label for="amount">Amount (€)</label>
@@ -95,9 +98,9 @@
     var INIT_DATA = document.getElementById('telegram-init-data').dataset.value;
     var TARGET_EXPENSE_ID = "@targetExpenseId";
     var RECEIPT_ID = @receiptId.map(id => Html("\"" + id + "\"")).getOrElse(Html("null"));
-    var MERCHANTS = @Html(play.api.libs.json.Json.toJson(merchants).toString);
-    var CATEGORIES = @Html(play.api.libs.json.Json.toJson(categories).toString);
-    var MERCHANT_DEFAULT_CATEGORIES = @Html(play.api.libs.json.Json.toJson(merchantDefaultCategories).toString);
+    var MERCHANTS = JSON.parse(document.getElementById('merchants-data').dataset.value);
+    var CATEGORIES = JSON.parse(document.getElementById('categories-data').dataset.value);
+    var MERCHANT_DEFAULT_CATEGORIES = JSON.parse(document.getElementById('merchant-default-categories-data').dataset.value);
 
     function attachAutocomplete(inputId, dropdownId, list, onSelect) {
       var input = document.getElementById(inputId);
