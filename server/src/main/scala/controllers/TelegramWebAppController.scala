@@ -41,68 +41,72 @@ class TelegramWebAppController @Inject() (
       dev_user_id: Option[String] = None,
       init_data: Option[String] = None
   ): Action[AnyContent] = Action.async { _ =>
-    if (!telegramConfig.webAppDevMode && init_data.isEmpty) {
-      Future.successful(
-        Ok(
-          views.html.telegramWebApp(
-            initData = "",
-            prefillAmount = None,
-            prefillDate = None,
-            prefillMerchant = None,
-            prefillCategory = None,
-            prefillNotes = None,
-            merchants = Nil,
-            categories = Nil,
-            merchantDefaultCategories = Map.empty,
-            targetExpenseId = new UUID(0L, 0L),
-            receiptId = None,
-            devMode = false
-          )
-        )
-      )
-    } else {
-      authenticateAction(initDataParam = init_data, devUserIdParam = dev_user_id).flatMap {
-        case Left(msg) =>
-          Future.successful(Unauthorized(msg))
-        case Right(userId) =>
-          def render(result: Either[String, Prefill]): Result = result match {
-            case Left(notFound) => NotFound(notFound)
-            case Right(p) =>
-              Ok(
-                views.html.telegramWebApp(
-                  initData = init_data.getOrElse(""),
-                  prefillAmount = p.prefillAmount,
-                  prefillDate = p.prefillDate,
-                  prefillMerchant = p.prefillMerchant,
-                  prefillCategory = p.prefillCategory,
-                  prefillNotes = p.prefillNotes,
-                  merchants = p.merchants,
-                  categories = p.categories,
-                  merchantDefaultCategories = p.merchantDefaultCategories,
-                  targetExpenseId = p.targetExpenseId,
-                  receiptId = p.receiptId,
-                  devMode = telegramConfig.webAppDevMode
-                )
-              )
-          }
+    (if (!telegramConfig.webAppDevMode && init_data.isEmpty) {
+       Future.successful(
+         Ok(
+           views.html.telegramWebApp(
+             initData = "",
+             prefillAmount = None,
+             prefillDate = None,
+             prefillMerchant = None,
+             prefillCategory = None,
+             prefillNotes = None,
+             merchants = Nil,
+             categories = Nil,
+             merchantDefaultCategories = Map.empty,
+             targetExpenseId = new UUID(0L, 0L),
+             receiptId = None,
+             devMode = false
+           )
+         )
+       )
+     } else {
+       authenticateAction(initDataParam = init_data, devUserIdParam = dev_user_id).flatMap {
+         case Left(msg) =>
+           Future.successful(Unauthorized(msg))
+         case Right(userId) =>
+           def render(result: Either[String, Prefill]): Result = result match {
+             case Left(notFound) => NotFound(notFound)
+             case Right(p) =>
+               Ok(
+                 views.html.telegramWebApp(
+                   initData = init_data.getOrElse(""),
+                   prefillAmount = p.prefillAmount,
+                   prefillDate = p.prefillDate,
+                   prefillMerchant = p.prefillMerchant,
+                   prefillCategory = p.prefillCategory,
+                   prefillNotes = p.prefillNotes,
+                   merchants = p.merchants,
+                   categories = p.categories,
+                   merchantDefaultCategories = p.merchantDefaultCategories,
+                   targetExpenseId = p.targetExpenseId,
+                   receiptId = p.receiptId,
+                   devMode = telegramConfig.webAppDevMode
+                 )
+               )
+           }
 
-          (receipt, expense) match {
-            case (Some(receiptId), _) =>
-              Try(UUID.fromString(receiptId)).toOption match {
-                case None => Future.successful(BadRequest("Invalid receipt ID"))
-                case Some(id) => getPrefillAction(userId, Target.Receipt(id)).map(render)
-              }
-            case (_, Some(expenseId)) =>
-              Try(UUID.fromString(expenseId)).toOption match {
-                case None => Future.successful(BadRequest("Invalid expense ID"))
-                case Some(id) => getPrefillAction(userId, Target.Expense(id)).map(render)
-              }
-            case _ =>
-              Future.successful(BadRequest("Either ?receipt= or ?expense= is required"))
-          }
-      }
-    }
+           (receipt, expense) match {
+             case (Some(receiptId), _) =>
+               Try(UUID.fromString(receiptId)).toOption match {
+                 case None => Future.successful(BadRequest("Invalid receipt ID"))
+                 case Some(id) => getPrefillAction(userId, Target.Receipt(id)).map(render)
+               }
+             case (_, Some(expenseId)) =>
+               Try(UUID.fromString(expenseId)).toOption match {
+                 case None => Future.successful(BadRequest("Invalid expense ID"))
+                 case Some(id) => getPrefillAction(userId, Target.Expense(id)).map(render)
+               }
+             case _ =>
+               Future.successful(BadRequest("Either ?receipt= or ?expense= is required"))
+           }
+       }
+     }).map(allowFramingByTelegramWeb)
   }
+
+  // The page is embedded as an iframe by Telegram's web clients. Every other response denies framing.
+  private def allowFramingByTelegramWeb(result: Result): Result =
+    result.withHeaders("Content-Security-Policy" -> TelegramWebAppController.FrameAncestors)
 
   def upsertExpense(
       id: String,
@@ -163,4 +167,8 @@ class TelegramWebAppController @Inject() (
       category = category,
       notes = notes
     )
+}
+
+object TelegramWebAppController {
+  val FrameAncestors = "frame-ancestors https://web.telegram.org https://webk.telegram.org https://webz.telegram.org"
 }

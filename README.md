@@ -68,6 +68,7 @@ Requires JDK, sbt, Node, and PostgreSQL. See [docs/guide/local-setup.md](docs/gu
 the full setup, then:
 
 ```bash
+export PLAY_SESSION_SECURE=false  # the session cookie is https-only by default, local development uses http
 sbt server/run     # backend  (http://localhost:9000)
 sbt web/dev        # frontend (http://localhost:8080)
 ```
