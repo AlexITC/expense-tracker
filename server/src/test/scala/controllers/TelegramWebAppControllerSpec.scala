@@ -10,7 +10,13 @@ import net.wiringbits.core.SharedPostgres
 import net.wiringbits.models.documents.{DocumentKind, DocumentStatus}
 import net.wiringbits.models.jobs.{BackgroundJobPayload, BackgroundJobStatus, BackgroundJobType}
 import net.wiringbits.repositories.models.{BackgroundJobData, Document, Expense, Receipt, User}
-import net.wiringbits.repositories.{ExpensesRepository, ReceiptRepository, TelegramRepository, UsersRepository}
+import net.wiringbits.repositories.{
+  ExpensesRepository,
+  MerchantsRepository,
+  ReceiptRepository,
+  TelegramRepository,
+  UsersRepository
+}
 import org.mockito.ArgumentMatchers.{any, eq as eqTo}
 import org.mockito.Mockito.*
 import org.scalatestplus.mockito.MockitoSugar
@@ -217,6 +223,18 @@ class TelegramWebAppControllerSpec extends PlayPostgresSpec with MockitoSugar {
       body must include("99.00")
       body must include("2026-03-01")
       body must include("Dinner")
+    }
+
+    "not let merchant names break out of the page" in {
+      val userId = createUserId()
+      val evil = "</script><img src=x onerror=alert(1)>"
+      app.injector.instanceOf[MerchantsRepository].createPendingIfAbsent(userId, evil).futureValue
+      val expenseId = createExpenseId(userId, BigDecimal("15.00"), LocalDate.of(2026, 4, 2), None)
+      val result = GET(s"/telegram/webapp?expense=$expenseId&dev_user_id=$userId")
+      status(result) must be(OK)
+      val body = contentAsString(result)
+      body must not include "</script><img"
+      body must include("&lt;/script&gt;&lt;img")
     }
 
     "render the save error element and the double-submit guard" in {
