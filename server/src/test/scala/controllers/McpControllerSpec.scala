@@ -8,6 +8,8 @@ import com.github.f4b6a3.uuid.UuidCreator
 import controllers.common.PlayPostgresSpec
 import net.wiringbits.api.models.categories.CreateCategory
 import net.wiringbits.api.models.expenses.CreateExpense
+import net.wiringbits.api.models.users.CreateMcpToken
+import net.wiringbits.common.models.Password
 import net.wiringbits.api.models.merchants.CreateMerchant
 import net.wiringbits.api.models.subscriptions.{CreateSubscription, SubscriptionCadence, SubscriptionPaymentMethod}
 import net.wiringbits.repositories.models.BankStatementRow
@@ -78,14 +80,14 @@ class McpControllerSpec extends PlayPostgresSpec with LoginUtils with ExpenseUti
 
     "return 401 when the Authorization header has no Bearer prefix" in withApiClient { implicit client =>
       createVerifyLoginUser(tokenGenerator).futureValue
-      val token = client.createMcpToken.futureValue.token.value
+      val token = client.createMcpToken(CreateMcpToken.Request(Password.trusted("test123..."))).futureValue.token.value
       val response = POST("/mcp", rpc("initialize"), "Authorization" -> token)
       status(response) must be(UNAUTHORIZED)
     }
 
     "handle initialize" in withApiClient { implicit client =>
       createVerifyLoginUser(tokenGenerator).futureValue
-      val token = client.createMcpToken.futureValue.token.value
+      val token = client.createMcpToken(CreateMcpToken.Request(Password.trusted("test123..."))).futureValue.token.value
 
       val response = POST("/mcp", rpc("initialize"), bearer(token))
       status(response) must be(OK)
@@ -96,7 +98,7 @@ class McpControllerSpec extends PlayPostgresSpec with LoginUtils with ExpenseUti
 
     "return 202 with an empty body for a notification" in withApiClient { implicit client =>
       createVerifyLoginUser(tokenGenerator).futureValue
-      val token = client.createMcpToken.futureValue.token.value
+      val token = client.createMcpToken(CreateMcpToken.Request(Password.trusted("test123..."))).futureValue.token.value
 
       val body = Json.stringify(Json.obj("jsonrpc" -> "2.0", "method" -> "notifications/initialized"))
       val response = POST("/mcp", body, bearer(token))
@@ -106,7 +108,7 @@ class McpControllerSpec extends PlayPostgresSpec with LoginUtils with ExpenseUti
 
     "list both tools" in withApiClient { implicit client =>
       createVerifyLoginUser(tokenGenerator).futureValue
-      val token = client.createMcpToken.futureValue.token.value
+      val token = client.createMcpToken(CreateMcpToken.Request(Password.trusted("test123..."))).futureValue.token.value
 
       val response = POST("/mcp", rpc("tools/list"), bearer(token))
       status(response) must be(OK)
@@ -123,7 +125,7 @@ class McpControllerSpec extends PlayPostgresSpec with LoginUtils with ExpenseUti
     "group rows under their statement via list_bank_statement_rows" in withApiClient { implicit client =>
       createVerifyLoginUser(tokenGenerator).futureValue
       setupStatementWithRow(BigDecimal("-50.00"), "COFFEE SHOP")
-      val token = client.createMcpToken.futureValue.token.value
+      val token = client.createMcpToken(CreateMcpToken.Request(Password.trusted("test123..."))).futureValue.token.value
 
       val params = Json.obj("name" -> "list_bank_statement_rows")
       val response = POST("/mcp", rpc("tools/call", params = params), bearer(token))
@@ -145,7 +147,8 @@ class McpControllerSpec extends PlayPostgresSpec with LoginUtils with ExpenseUti
     "scope list_bank_statement_rows to the authenticated user" in withApiClient { implicit clientA =>
       createVerifyLoginUser(tokenGenerator).futureValue
       setupStatementWithRow(BigDecimal("-10.00"), "MINE")
-      val tokenA = clientA.createMcpToken.futureValue.token.value
+      val tokenA =
+        clientA.createMcpToken(CreateMcpToken.Request(Password.trusted("test123..."))).futureValue.token.value
 
       withApiClient { implicit clientB =>
         createVerifyLoginUser(tokenGenerator).futureValue
@@ -168,7 +171,8 @@ class McpControllerSpec extends PlayPostgresSpec with LoginUtils with ExpenseUti
       clientA
         .createExpense(CreateExpense.Request(42.0, LocalDate.now(), None, None, None, fullSplit(42.0).futureValue))
         .futureValue
-      val tokenA = clientA.createMcpToken.futureValue.token.value
+      val tokenA =
+        clientA.createMcpToken(CreateMcpToken.Request(Password.trusted("test123..."))).futureValue.token.value
 
       withApiClient { implicit clientB =>
         createVerifyLoginUser(tokenGenerator).futureValue
@@ -187,7 +191,7 @@ class McpControllerSpec extends PlayPostgresSpec with LoginUtils with ExpenseUti
     "return the authenticated user's categories via list_categories" in withApiClient { implicit client =>
       createVerifyLoginUser(tokenGenerator).futureValue
       client.createCategory(CreateCategory.Request(CategoryName.trusted("Restaurants"), description = None)).futureValue
-      val token = client.createMcpToken.futureValue.token.value
+      val token = client.createMcpToken(CreateMcpToken.Request(Password.trusted("test123..."))).futureValue.token.value
 
       val params = Json.obj("name" -> "list_categories")
       val response = POST("/mcp", rpc("tools/call", params = params), bearer(token))
@@ -211,7 +215,8 @@ class McpControllerSpec extends PlayPostgresSpec with LoginUtils with ExpenseUti
         clientA
           .createCategory(CreateCategory.Request(name = CategoryName.trusted("Transport"), description = None))
           .futureValue
-        val tokenA = clientA.createMcpToken.futureValue.token.value
+        val tokenA =
+          clientA.createMcpToken(CreateMcpToken.Request(Password.trusted("test123..."))).futureValue.token.value
 
         withApiClient { implicit clientB =>
           createVerifyLoginUser(tokenGenerator).futureValue
@@ -266,7 +271,8 @@ class McpControllerSpec extends PlayPostgresSpec with LoginUtils with ExpenseUti
             )
           )
           .futureValue
-        val tokenA = clientA.createMcpToken.futureValue.token.value
+        val tokenA =
+          clientA.createMcpToken(CreateMcpToken.Request(Password.trusted("test123..."))).futureValue.token.value
 
         withApiClient { implicit clientB =>
           createVerifyLoginUser(tokenGenerator).futureValue
@@ -329,7 +335,8 @@ class McpControllerSpec extends PlayPostgresSpec with LoginUtils with ExpenseUti
         .createExpense(CreateExpense.Request(9.99, startDate, None, None, None, fullSplit(9.99).futureValue))
         .futureValue
         .id
-      val tokenA = clientA.createMcpToken.futureValue.token.value
+      val tokenA =
+        clientA.createMcpToken(CreateMcpToken.Request(Password.trusted("test123..."))).futureValue.token.value
 
       withApiClient { implicit clientB =>
         createVerifyLoginUser(tokenGenerator).futureValue
@@ -356,7 +363,7 @@ class McpControllerSpec extends PlayPostgresSpec with LoginUtils with ExpenseUti
 
     "return a JSON-RPC error for an unknown tool" in withApiClient { implicit client =>
       createVerifyLoginUser(tokenGenerator).futureValue
-      val token = client.createMcpToken.futureValue.token.value
+      val token = client.createMcpToken(CreateMcpToken.Request(Password.trusted("test123..."))).futureValue.token.value
 
       val params = Json.obj("name" -> "delete_everything")
       val response = POST("/mcp", rpc("tools/call", params = params), bearer(token))
@@ -366,7 +373,7 @@ class McpControllerSpec extends PlayPostgresSpec with LoginUtils with ExpenseUti
 
     "return 400 for an unsupported MCP-Protocol-Version" in withApiClient { implicit client =>
       createVerifyLoginUser(tokenGenerator).futureValue
-      val token = client.createMcpToken.futureValue.token.value
+      val token = client.createMcpToken(CreateMcpToken.Request(Password.trusted("test123..."))).futureValue.token.value
 
       val response = POST("/mcp", rpc("initialize"), bearer(token), "MCP-Protocol-Version" -> "2099-01-01")
       status(response) must be(BAD_REQUEST)

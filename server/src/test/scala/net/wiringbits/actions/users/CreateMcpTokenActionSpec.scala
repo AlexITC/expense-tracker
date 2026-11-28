@@ -1,6 +1,11 @@
 package net.wiringbits.actions.users
 
-import net.wiringbits.repositories.McpRepository
+import net.wiringbits.api.models.users.CreateMcpToken
+import net.wiringbits.common.models.{Email, Name, Password}
+import net.wiringbits.repositories.models.User
+import net.wiringbits.repositories.{McpRepository, UsersRepository}
+import net.wiringbits.validations.CurrentPasswordChecker
+import net.wiringbits.util.EmailMessage
 import org.mockito.ArgumentCaptor
 import org.mockito.ArgumentMatchers.any
 import org.mockito.Mockito.*
@@ -21,15 +26,30 @@ class CreateMcpTokenActionSpec extends AnyWordSpec with Matchers with ScalaFutur
   private val fixedClock = Clock.fixed(fixedInstant, ZoneOffset.UTC)
   private val secureRandom = new SecureRandom()
 
-  private def newAction(repo: McpRepository) =
-    new CreateMcpTokenAction(repo, secureRandom)(using global, fixedClock)
+  private val user = User(
+    id = UUID.randomUUID(),
+    name = Name.trusted("Test"),
+    email = Email.trusted("test@example.com"),
+    createdAt = fixedInstant,
+    verifiedOn = Some(fixedInstant),
+    sessionVersion = 0
+  )
+  private val request = CreateMcpToken.Request(Password.trusted("test123..."))
+
+  private def newAction(repo: McpRepository) = {
+    val usersRepository = mock[UsersRepository]
+    when(usersRepository.sendEmail(any[UUID](), any[EmailMessage]())).thenReturn(Future.unit)
+    val checker = mock[CurrentPasswordChecker]
+    when(checker.apply(any[UUID](), any[Password]())).thenReturn(Future.successful(user))
+    new CreateMcpTokenAction(repo, usersRepository, checker, secureRandom)(using global, fixedClock)
+  }
 
   "CreateMcpTokenAction" should {
     "return a response with a 32-character token" in {
       val repo = mock[McpRepository]
       when(repo.create(any[UUID](), any[UUID](), any[String](), any[Instant]())).thenReturn(Future.unit)
 
-      val response = newAction(repo)(UUID.randomUUID()).futureValue
+      val response = newAction(repo)(UUID.randomUUID(), request).futureValue
 
       response.token.value.length must be(32)
     }
@@ -39,7 +59,7 @@ class CreateMcpTokenActionSpec extends AnyWordSpec with Matchers with ScalaFutur
       val tokenCaptor = ArgumentCaptor.forClass(classOf[String])
       when(repo.create(any[UUID](), any[UUID](), any[String](), any[Instant]())).thenReturn(Future.unit)
 
-      val response = newAction(repo)(UUID.randomUUID()).futureValue
+      val response = newAction(repo)(UUID.randomUUID(), request).futureValue
 
       verify(repo).create(any[UUID](), any[UUID](), tokenCaptor.capture(), any[Instant]())
       val storedToken = tokenCaptor.getValue
@@ -53,8 +73,8 @@ class CreateMcpTokenActionSpec extends AnyWordSpec with Matchers with ScalaFutur
 
       val action = newAction(repo)
       val userId = UUID.randomUUID()
-      val token1 = action(userId).futureValue.token.value
-      val token2 = action(userId).futureValue.token.value
+      val token1 = action(userId, request).futureValue.token.value
+      val token2 = action(userId, request).futureValue.token.value
 
       token1 must not equal token2
     }
@@ -65,7 +85,7 @@ class CreateMcpTokenActionSpec extends AnyWordSpec with Matchers with ScalaFutur
       when(repo.create(any[UUID](), any[UUID](), any[String](), any[Instant]())).thenReturn(Future.unit)
 
       val userId = UUID.randomUUID()
-      newAction(repo)(userId).futureValue
+      newAction(repo)(userId, request).futureValue
 
       verify(repo).create(any[UUID](), userIdCaptor.capture(), any[String](), any[Instant]())
       userIdCaptor.getValue must be(userId)
@@ -76,7 +96,7 @@ class CreateMcpTokenActionSpec extends AnyWordSpec with Matchers with ScalaFutur
       val createdAtCaptor = ArgumentCaptor.forClass(classOf[Instant])
       when(repo.create(any[UUID](), any[UUID](), any[String](), any[Instant]())).thenReturn(Future.unit)
 
-      newAction(repo)(UUID.randomUUID()).futureValue
+      newAction(repo)(UUID.randomUUID(), request).futureValue
 
       verify(repo).create(any[UUID](), any[UUID](), any[String](), createdAtCaptor.capture())
       createdAtCaptor.getValue must be(fixedInstant)

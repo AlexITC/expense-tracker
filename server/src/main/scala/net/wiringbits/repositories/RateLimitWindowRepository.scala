@@ -16,4 +16,11 @@ class RateLimitWindowRepository @Inject() (database: Database)(implicit ec: Data
       RateLimitWindowDAO.tryConsume(key.entryName, limit, at = None).isDefined
     }
   }
+
+  /** Same as above with an independent window per `subject`, for example per user. */
+  def tryAcquire(key: RateLimitKey, subject: String, limit: Int): Future[Boolean] = Future {
+    database.withConnection { implicit conn =>
+      RateLimitWindowDAO.tryConsume(s"${key.entryName}:$subject", limit, at = None).isDefined
+    }
+  }
 }

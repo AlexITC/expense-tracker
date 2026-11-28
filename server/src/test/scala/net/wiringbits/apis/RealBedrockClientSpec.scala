@@ -61,6 +61,8 @@ class RealBedrockClientSpec extends AnyWordSpec with ScalaFutures {
       requests.add((key, limit))
       Future.successful(granted)
     }
+    override def tryAcquire(key: RateLimitKey, subject: String, limit: Int): Future[Boolean] =
+      tryAcquire(key, limit)
   }
 
   "extractBankStatement" should {

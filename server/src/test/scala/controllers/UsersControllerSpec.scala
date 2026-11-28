@@ -4,6 +4,8 @@ import com.dimafeng.testcontainers.PostgreSQLContainer
 import controllers.common.PlayPostgresSpec
 import net.wiringbits.api.models.auth.Login
 import net.wiringbits.api.models.users.{
+  CreateMcpToken,
+  CreateTelegramLinkToken,
   ForgotPassword,
   ResetPassword,
   SendEmailVerificationToken,
@@ -376,16 +378,36 @@ class UsersControllerSpec extends PlayPostgresSpec with LoginUtils with MockitoS
     }
   }
 
+  private val currentPassword = Password.trusted("test123...")
+  private val wrongPassword = Password.trusted("wrong123...")
+
   "POST /users/telegram-link-token" should {
     "return a token for an authenticated user" in withApiClient { implicit client =>
       createVerifyLoginUser(tokenGenerator).futureValue
 
-      val response = client.createTelegramLinkToken.futureValue
+      val response = client.createTelegramLinkToken(CreateTelegramLinkToken.Request(currentPassword)).futureValue
       response.token.value must fullyMatch regex "[0-9a-f]{32}"
     }
 
+    "fail with a wrong password" in withApiClient { implicit client =>
+      createVerifyLoginUser(tokenGenerator).futureValue
+
+      val error = client.createTelegramLinkToken(CreateTelegramLinkToken.Request(wrongPassword)).expectError
+      error must be("The given email/password doesn't match")
+    }
+
+    "throttle repeated wrong passwords, even when the correct one comes next" in withApiClient { implicit client =>
+      createVerifyLoginUser(tokenGenerator).futureValue
+
+      (1 to 5).foreach { _ =>
+        client.createTelegramLinkToken(CreateTelegramLinkToken.Request(wrongPassword)).expectError
+      }
+      val error = client.createTelegramLinkToken(CreateTelegramLinkToken.Request(currentPassword)).expectError
+      error must include("Too many password attempts")
+    }
+
     "fail when the user is not authenticated" in withApiClient { client =>
-      val error = client.createTelegramLinkToken.expectError
+      val error = client.createTelegramLinkToken(CreateTelegramLinkToken.Request(currentPassword)).expectError
       error must include("Unauthorized")
     }
   }
@@ -394,12 +416,27 @@ class UsersControllerSpec extends PlayPostgresSpec with LoginUtils with MockitoS
     "return a token for an authenticated user" in withApiClient { implicit client =>
       createVerifyLoginUser(tokenGenerator).futureValue
 
-      val response = client.createMcpToken.futureValue
+      val response = client.createMcpToken(CreateMcpToken.Request(currentPassword)).futureValue
       response.token.value must fullyMatch regex "[0-9a-f]{32}"
     }
 
+    "fail with a wrong password" in withApiClient { implicit client =>
+      createVerifyLoginUser(tokenGenerator).futureValue
+
+      val error = client.createMcpToken(CreateMcpToken.Request(wrongPassword)).expectError
+      error must be("The given email/password doesn't match")
+    }
+
+    "throttle repeated wrong passwords, even when the correct one comes next" in withApiClient { implicit client =>
+      createVerifyLoginUser(tokenGenerator).futureValue
+
+      (1 to 5).foreach(_ => client.createMcpToken(CreateMcpToken.Request(wrongPassword)).expectError)
+      val error = client.createMcpToken(CreateMcpToken.Request(currentPassword)).expectError
+      error must include("Too many password attempts")
+    }
+
     "fail when the user is not authenticated" in withApiClient { client =>
-      val error = client.createMcpToken.expectError
+      val error = client.createMcpToken(CreateMcpToken.Request(currentPassword)).expectError
       error must include("Unauthorized")
     }
   }
