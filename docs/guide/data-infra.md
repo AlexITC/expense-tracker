@@ -268,7 +268,7 @@ Target OS: Ubuntu 20.04+. Config template: `infra/config/server/dev.env.j2`.
 - Never make a GET endpoint change state: the cookie is sent on top-level GET navigations.
 - nginx sets the headers for the assets (`location /` in `web_app_site.j2`), Play sets them for `/api` responses. Framing is denied everywhere except `/api/telegram/webapp`, which Telegram's web clients embed.
 - The CSP is report-only until the browser console is clean, then switch `Content-Security-Policy-Report-Only` to `Content-Security-Policy`.
-- HSTS starts at `max-age=300`, raise it once the deployment is verified. Verify a deployment with `infra/scripts/check-security-headers.sh https://<domain>`.
+- HSTS starts at `max-age=300`, raise it once the deployment is verified.
 
 For local development, run PostgreSQL directly. Docker is only needed to run the integration test suite (testcontainers spins up PostgreSQL automatically).
 
