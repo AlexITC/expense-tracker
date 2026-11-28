@@ -6,6 +6,7 @@ import org.scalatest.concurrent.ScalaFutures.*
 import org.scalatest.matchers.must.Matchers.*
 import utils.RepositoryUtils
 
+import java.time.{Clock, Instant, ZoneOffset}
 import java.util.UUID
 
 class TelegramReceiptRepositorySpec extends RepositorySpec with RepositoryUtils {
@@ -67,6 +68,20 @@ class TelegramReceiptRepositorySpec extends RepositorySpec with RepositoryUtils 
 
       val result = repositories.telegramReceipt.findByReceiptId(receipt.id).futureValue.value
       result.expenseMessageId must be(Some(42L))
+    }
+
+    "stamp updated_at from the injected clock" in withRepositories(
+      Clock.fixed(Instant.parse("2030-01-02T03:04:05Z"), ZoneOffset.UTC)
+    ) { implicit repositories =>
+      val user = createUser().futureValue
+      val receipt = createReceipt(user.id).futureValue
+      val id = UUID.randomUUID()
+      repositories.telegramReceipt.create(id, receipt.id, chatId = 77777L).futureValue
+
+      repositories.telegramReceipt.updateExpenseMessageId(id, messageId = 42L).futureValue
+
+      val result = repositories.telegramReceipt.findByReceiptId(receipt.id).futureValue.value
+      result.updatedAt must be(Instant.parse("2030-01-02T03:04:05Z"))
     }
   }
 }

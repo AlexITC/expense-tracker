@@ -9,14 +9,17 @@ import java.util.UUID
 
 object TelegramDAO {
 
-  def createLinkToken(id: UUID, token: String, userId: UUID, expiresAt: Instant)(implicit conn: Connection): Unit = {
+  def createLinkToken(id: UUID, token: String, userId: UUID, expiresAt: Instant, createdAt: Instant)(implicit
+      conn: Connection
+  ): Unit = {
     val _ = SQL"""
-        INSERT INTO telegram_link_token (telegram_link_token_id, token, user_id, expires_at)
+        INSERT INTO telegram_link_token (telegram_link_token_id, token, user_id, expires_at, created_at)
         VALUES (
           ${id.toString}::UUID,
           $token,
           ${userId.toString}::UUID,
-          $expiresAt
+          $expiresAt,
+          $createdAt
         )
         """.execute()
   }
@@ -36,13 +39,16 @@ object TelegramDAO {
         """.executeUpdate()
   }
 
-  def createBotUser(id: UUID, userId: UUID, telegramUserId: Long)(implicit conn: Connection): Unit = {
+  def createBotUser(id: UUID, userId: UUID, telegramUserId: Long, createdAt: Instant)(implicit
+      conn: Connection
+  ): Unit = {
     val _ = SQL"""
-        INSERT INTO telegram_bot_user (telegram_bot_user_id, user_id, telegram_user_id)
+        INSERT INTO telegram_bot_user (telegram_bot_user_id, user_id, telegram_user_id, created_at)
         VALUES (
           ${id.toString}::UUID,
           ${userId.toString}::UUID,
-          $telegramUserId
+          $telegramUserId,
+          $createdAt
         )
         """.execute()
   }
@@ -55,16 +61,18 @@ object TelegramDAO {
         """.as(botUserParser.singleOpt)
   }
 
-  def createReceipt(id: UUID, receiptId: UUID, chatId: Long, expenseMessageId: Option[Long])(implicit
-      conn: Connection
+  def createReceipt(id: UUID, receiptId: UUID, chatId: Long, expenseMessageId: Option[Long], createdAt: Instant)(
+      implicit conn: Connection
   ): Unit = {
     val _ = SQL"""
-        INSERT INTO telegram_receipt (telegram_receipt_id, receipt_id, chat_id, expense_message_id)
+        INSERT INTO telegram_receipt (telegram_receipt_id, receipt_id, chat_id, expense_message_id, created_at, updated_at)
         VALUES (
           ${id.toString}::UUID,
           ${receiptId.toString}::UUID,
           $chatId,
-          $expenseMessageId
+          $expenseMessageId,
+          $createdAt,
+          $createdAt
         )
         """.execute()
   }
@@ -86,10 +94,10 @@ object TelegramDAO {
         """.as(telegramReceiptParser.singleOpt)
   }
 
-  def updateReceiptExpenseMessageId(id: UUID, messageId: Long)(implicit conn: Connection): Unit = {
+  def updateReceiptExpenseMessageId(id: UUID, messageId: Long, updatedAt: Instant)(implicit conn: Connection): Unit = {
     val _ = SQL"""
         UPDATE telegram_receipt
-        SET expense_message_id = $messageId, updated_at = NOW()
+        SET expense_message_id = $messageId, updated_at = $updatedAt
         WHERE telegram_receipt_id = ${id.toString}::UUID
         """.executeUpdate()
   }

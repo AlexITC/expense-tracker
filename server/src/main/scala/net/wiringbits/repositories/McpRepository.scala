@@ -5,12 +5,12 @@ import net.wiringbits.repositories.daos.McpDAO
 import net.wiringbits.repositories.models.McpToken
 import play.api.db.Database
 
-import java.time.Instant
+import java.time.{Clock, Instant}
 import java.util.UUID
 import javax.inject.Inject
 import scala.concurrent.Future
 
-class McpRepository @Inject() (database: Database)(implicit ec: DatabaseExecutionContext) {
+class McpRepository @Inject() (database: Database)(implicit ec: DatabaseExecutionContext, clock: Clock) {
 
   // Only one live token per user: generating a new one revokes any previous token, matching the
   // "Regenerate" affordance in the profile page UI.
@@ -26,7 +26,7 @@ class McpRepository @Inject() (database: Database)(implicit ec: DatabaseExecutio
       val token = McpDAO.findByTokenHash(tokenHash)
       // Opportunistic: only write last_used_at when it's stale, so a burst of MCP calls on the
       // same token doesn't serialize on a write to this row for every single request.
-      token.foreach(t => McpDAO.touchLastUsedIfStale(t.id))
+      token.foreach(t => McpDAO.touchLastUsedIfStale(t.id, clock.instant()))
       token
     }
   }

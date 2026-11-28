@@ -47,7 +47,13 @@ class ReceiptRepository @Inject() (database: Database)(implicit ec: DatabaseExec
     database.withTransaction { implicit conn =>
       DocumentDAO.create(document)
       ReceiptDAO.create(receipt)
-      TelegramDAO.createReceipt(id = telegramReceiptId, receiptId = receipt.id, chatId, messageId)
+      TelegramDAO.createReceipt(
+        id = telegramReceiptId,
+        receiptId = receipt.id,
+        chatId = chatId,
+        expenseMessageId = messageId,
+        createdAt = clock.instant()
+      )
       BackgroundJobDAO.create(job)
       receipt.id
     }

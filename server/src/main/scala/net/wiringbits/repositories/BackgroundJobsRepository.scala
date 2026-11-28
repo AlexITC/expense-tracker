@@ -28,13 +28,18 @@ class BackgroundJobsRepository @Inject() (database: Database)(implicit ec: Datab
 
   def setStatusToFailed(backgroundJobId: UUID, executeAt: Instant, failReason: String): Future[Unit] = Future {
     database.withConnection { implicit conn =>
-      BackgroundJobDAO.setStatusToFailed(backgroundJobId, executeAt, failReason)
+      BackgroundJobDAO.setStatusToFailed(
+        backgroundJobId,
+        executeAt = executeAt,
+        failReason = failReason,
+        updatedAt = clock.instant()
+      )
     }
   }
 
   def setStatusToSuccess(backgroundJobId: UUID): Future[Unit] = Future {
     database.withConnection { implicit conn =>
-      BackgroundJobDAO.setStatusToSuccess(backgroundJobId)
+      BackgroundJobDAO.setStatusToSuccess(backgroundJobId, clock.instant())
     }
   }
 }

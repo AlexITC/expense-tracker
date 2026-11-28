@@ -5,6 +5,12 @@ files: server/src/main/scala/net/wiringbits/repositories
 
 Review changes in the repositories/DAO package. Flag:
 
+- A DAO or query that reads the clock itself: SQL `NOW()`/`CURRENT_TIMESTAMP`, or
+  `Instant.now()`/`LocalDate.now()` without the injected `Clock`. Timestamps and
+  time comparisons (expiry, throttles, `last_used_at`) take an `Instant` argument
+  supplied from the repository's injected `Clock`, so tests can pin time. The one
+  documented exception is `RateLimitWindowDAO`, which deliberately uses the DB
+  clock so stateless instances share a window boundary.
 - A `SELECT` or `UPDATE` affecting a single user's rows without a
   `WHERE user_id = ...` bound to the current user. Every per-user read and write
   must be scoped to its user.

@@ -266,10 +266,11 @@ class UpsertTelegramWebAppExpenseActionTelegramSpec extends RepositorySpec with 
       val doc = createTelegramReceipt(Some(RandomData.randomTelegramUserId()))
       val expenseId = UUID.randomUUID()
       val telegramApi = new FakeTelegramApi()(using executionContext)
-      val failingLookup = new TelegramReceiptRepository(repositories.database)(using Executors.databaseEC) {
-        override def findByExpenseId(expenseId: UUID): Future[Option[TelegramReceipt]] =
-          Future.failed(new RuntimeException("db error"))
-      }
+      val failingLookup =
+        new TelegramReceiptRepository(repositories.database)(using Executors.databaseEC, Clock.systemUTC) {
+          override def findByExpenseId(expenseId: UUID): Future[Option[TelegramReceipt]] =
+            Future.failed(new RuntimeException("db error"))
+        }
 
       val result = upsert(
         newAction(telegramApi, telegramReceiptRepository = Some(failingLookup)),
