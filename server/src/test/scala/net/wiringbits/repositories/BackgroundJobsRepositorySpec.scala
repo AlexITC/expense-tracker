@@ -19,6 +19,16 @@ import scala.concurrent.duration.*
 class BackgroundJobsRepositorySpec extends RepositorySpec with RepositoryUtils with IsolatedPostgresSpec {
 
   "setStatusToFailed" should {
+    "stamp updated_at from the injected clock" in withEmptyJobQueue { implicit repositories =>
+      val createRequest = createBackgroundJobData()
+      val now = Instant.parse("2030-01-02T03:04:05Z")
+      val repository = new BackgroundJobsRepository(repositories.database)(using Executors.databaseEC, fixedClock(now))
+
+      repository.setStatusToFailed(createRequest.id, executeAt = now, failReason = "test").futureValue
+
+      jobOf(createRequest.id).updatedAt must be(now)
+    }
+
     "work" in withEmptyJobQueue { implicit repositories =>
       val createRequest = createBackgroundJobData()
 
@@ -45,6 +55,16 @@ class BackgroundJobsRepositorySpec extends RepositorySpec with RepositoryUtils w
   }
 
   "setStatusToSuccess" should {
+    "stamp updated_at from the injected clock" in withEmptyJobQueue { implicit repositories =>
+      val createRequest = createBackgroundJobData()
+      val now = Instant.parse("2030-01-02T03:04:05Z")
+      val repository = new BackgroundJobsRepository(repositories.database)(using Executors.databaseEC, fixedClock(now))
+
+      repository.setStatusToSuccess(createRequest.id).futureValue
+
+      jobOf(createRequest.id).updatedAt must be(now)
+    }
+
     "work" in withEmptyJobQueue { implicit repositories =>
       val createRequest = createBackgroundJobData()
 
@@ -225,6 +245,8 @@ class BackgroundJobsRepositorySpec extends RepositorySpec with RepositoryUtils w
       allClaimed.toSet must be(jobs.map(_.id).toSet)
     }
   }
+
+  private def fixedClock(instant: Instant): Clock = Clock.fixed(instant, java.time.ZoneOffset.UTC)
 
   private def jobOf(id: UUID)(using repositories: RepositoryComponents): BackgroundJobData =
     repositories.database.withConnection { implicit conn =>

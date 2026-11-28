@@ -4,13 +4,14 @@ import net.wiringbits.common.models.{Email, Name}
 import net.wiringbits.repositories.models.User
 
 import java.sql.Connection
+import java.time.Instant
 import java.util.UUID
 
 object UsersDAO {
 
   import anorm.*
 
-  def create(request: User.CreateUser)(implicit conn: Connection): Unit = {
+  def create(request: User.CreateUser, createdAt: Instant)(implicit conn: Connection): Unit = {
     val _ = SQL"""
         INSERT INTO users
           (user_id, name, email, password, created_at, session_version)
@@ -19,7 +20,7 @@ object UsersDAO {
           ${request.name.string},
           ${request.email.string},
           ${request.hashedPassword},
-          NOW(),
+          $createdAt,
           0
         )
         """
@@ -58,10 +59,10 @@ object UsersDAO {
     if (updated == 0) throw new RuntimeException("User not found")
   }
 
-  def verify(userId: UUID)(implicit conn: Connection): Unit = {
+  def verify(userId: UUID, verifiedOn: Instant)(implicit conn: Connection): Unit = {
     val updated = SQL"""
       UPDATE users
-      SET verified_on = NOW()
+      SET verified_on = $verifiedOn
       WHERE user_id = ${userId.toString}::UUID
     """.executeUpdate()
     if (updated == 0) throw new RuntimeException("User not found")

@@ -123,10 +123,11 @@ class TelegramPhotoActionSpec extends RepositorySpec with RepositoryUtils {
         val (userId, telegramUserId) = linkedTelegramUserId()
         createWebReceipt(userId, DocumentStatus.Parsed)
         val api = fakeTelegramApi()
-        val failingStore = new TelegramReceiptRepository(repositories.database)(using Executors.databaseEC) {
-          override def create(id: UUID, receiptId: UUID, chatId: Long, expenseMessageId: Option[Long]) =
-            Future.failed(new RuntimeException("db down"))
-        }
+        val failingStore =
+          new TelegramReceiptRepository(repositories.database)(using Executors.databaseEC, Clock.systemUTC) {
+            override def create(id: UUID, receiptId: UUID, chatId: Long, expenseMessageId: Option[Long]) =
+              Future.failed(new RuntimeException("db down"))
+          }
 
         newAction(api, telegramReceiptRepository = Some(failingStore))
           .apply("file-abc", telegramUserId, fakeChatId, uploadMessageId = None)

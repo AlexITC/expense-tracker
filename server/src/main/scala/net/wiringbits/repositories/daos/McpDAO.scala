@@ -5,6 +5,7 @@ import net.wiringbits.repositories.models.McpToken
 import anorm.SqlStringInterpolation
 import java.sql.Connection
 import java.time.Instant
+import java.time.temporal.ChronoUnit
 import java.util.UUID
 
 object McpDAO {
@@ -36,12 +37,13 @@ object McpDAO {
         """.as(mcpTokenParser.singleOpt)
   }
 
-  def touchLastUsedIfStale(id: UUID)(implicit conn: Connection): Unit = {
+  def touchLastUsedIfStale(id: UUID, now: Instant)(implicit conn: Connection): Unit = {
+    val staleBefore = now.minus(5, ChronoUnit.MINUTES)
     val _ = SQL"""
         UPDATE mcp_api_token
-        SET last_used_at = NOW()
+        SET last_used_at = $now
         WHERE id = ${id.toString}::UUID
-          AND (last_used_at IS NULL OR last_used_at < NOW() - INTERVAL '5 minutes')
+          AND (last_used_at IS NULL OR last_used_at < $staleBefore)
         """.executeUpdate()
   }
 }

@@ -31,9 +31,9 @@ trait RepositorySpec extends AnyWordSpec with PostgresSpec {
     val savings = new SavingsRepository(db)(using Executors.databaseEC, clock)
     val subscriptions = new SubscriptionsRepository(db)(using Executors.databaseEC, clock)
     val textractJobs = new TextractJobRepository(db)(using Executors.databaseEC, clock)
-    val telegram = new TelegramRepository(db)(using Executors.databaseEC)
-    val telegramReceipt = new TelegramReceiptRepository(db)(using Executors.databaseEC)
-    val mcp = new McpRepository(db)(using Executors.databaseEC)
+    val telegram = new TelegramRepository(db)(using Executors.databaseEC, clock)
+    val telegramReceipt = new TelegramReceiptRepository(db)(using Executors.databaseEC, clock)
+    val mcp = new McpRepository(db)(using Executors.databaseEC, clock)
     val rateLimitWindows = new RateLimitWindowRepository(db)(using Executors.databaseEC)
     val components =
       RepositoryComponents(

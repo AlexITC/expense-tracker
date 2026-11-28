@@ -37,7 +37,7 @@ class UsersRepository @Inject() (
       )
 
       database.withTransaction { implicit conn =>
-        UsersDAO.create(request)
+        UsersDAO.create(request, clock.instant())
         UserTokensDAO.create(createToken)
       }
     }
@@ -90,7 +90,7 @@ class UsersRepository @Inject() (
 
   def verify(userId: UUID, tokenId: UUID, emailMessage: EmailMessage): Future[Unit] = Future {
     database.withTransaction { implicit conn =>
-      UsersDAO.verify(userId)
+      UsersDAO.verify(userId, clock.instant())
       UserTokensDAO.delete(tokenId = tokenId, userId = userId)
       sendEmailLater(userId, emailMessage)
     }

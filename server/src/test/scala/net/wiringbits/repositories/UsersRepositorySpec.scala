@@ -11,8 +11,12 @@ import org.scalatest.concurrent.ScalaFutures.*
 import org.scalatest.matchers.must.Matchers.*
 import utils.{RandomData, RepositoryUtils}
 
+import java.time.{Clock, Instant, ZoneOffset}
 import java.util.UUID
 class UsersRepositorySpec extends RepositorySpec with RepositoryUtils {
+
+  private val fixedInstant = Instant.parse("2030-01-02T03:04:05Z")
+  private val fixedClock = Clock.fixed(fixedInstant, ZoneOffset.UTC)
 
   "create" should {
     "work" in withRepositories() { implicit repositories =>
@@ -162,6 +166,16 @@ class UsersRepositorySpec extends RepositorySpec with RepositoryUtils {
 
       val response = repositories.users.find(request.id).futureValue
       response.value.verifiedOn.isDefined must be(true)
+    }
+
+    "stamp created_at and verified_on from the injected clock" in withRepositories(fixedClock) {
+      implicit repositories =>
+        val request = createUser().futureValue
+        repositories.users.verify(request.id, UUID.randomUUID(), EmailMessage.confirm(request.name)).futureValue
+
+        val user = repositories.users.find(request.id).futureValue.value
+        user.createdAt must be(fixedInstant)
+        user.verifiedOn must be(Some(fixedInstant))
     }
 
     "produce a notification for the user" in withRepositories() { implicit repositories =>

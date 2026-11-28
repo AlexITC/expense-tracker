@@ -71,7 +71,7 @@ object BackgroundJobDAO {
       """.as(backgroundJobParser.*)
   }
 
-  def setStatusToFailed(backgroundJobId: UUID, executeAt: Instant, failReason: String)(implicit
+  def setStatusToFailed(backgroundJobId: UUID, executeAt: Instant, failReason: String, updatedAt: Instant)(implicit
       conn: Connection
   ): Unit = {
     val affected = SQL"""
@@ -80,20 +80,20 @@ object BackgroundJobDAO {
         status_details = $failReason,
         error_count = error_count + 1,
         execute_at = $executeAt::TIMESTAMPTZ,
-        updated_at = ${Instant.now()}::TIMESTAMPTZ
+        updated_at = $updatedAt::TIMESTAMPTZ
       WHERE background_job_id = ${backgroundJobId.toString}::UUID
       """
       .executeUpdate()
     if (affected == 0) throw new RuntimeException(s"Background job not found: $backgroundJobId")
   }
 
-  def setStatusToSuccess(backgroundJobId: UUID)(implicit
+  def setStatusToSuccess(backgroundJobId: UUID, updatedAt: Instant)(implicit
       conn: Connection
   ): Unit = {
     val affected = SQL"""
       UPDATE background_jobs SET
         status = ${BackgroundJobStatus.Success.entryName}::TEXT,
-        updated_at = ${Instant.now()}
+        updated_at = $updatedAt
       WHERE background_job_id = ${backgroundJobId.toString}::UUID
       """
       .executeUpdate()

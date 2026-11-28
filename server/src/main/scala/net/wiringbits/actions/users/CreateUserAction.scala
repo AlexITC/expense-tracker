@@ -12,7 +12,7 @@ import net.wiringbits.util.PasswordHasher
 import net.wiringbits.util.{TokenGenerator, TokensHelper}
 import net.wiringbits.validations.ValidateCaptcha
 
-import java.time.Instant
+import java.time.Clock
 import java.util.UUID
 import javax.inject.Inject
 import scala.concurrent.{ExecutionContext, Future}
@@ -23,7 +23,8 @@ class CreateUserAction @Inject() (
     tokenGenerator: TokenGenerator,
     userTokensConfig: UserTokensConfig,
     emailsHelper: EmailsHelper,
-    passwordHasher: PasswordHasher
+    passwordHasher: PasswordHasher,
+    clock: Clock
 )(implicit
     ec: ExecutionContext
 ) {
@@ -52,7 +53,7 @@ class CreateUserAction @Inject() (
           id = createUser.id,
           name = request.name,
           email = request.email,
-          createdAt = Instant.now,
+          createdAt = clock.instant(),
           verifiedOn = None,
           sessionVersion = 0
         ),
