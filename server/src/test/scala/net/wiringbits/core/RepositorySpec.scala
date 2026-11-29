@@ -1,6 +1,6 @@
 package net.wiringbits.core
 
-import net.wiringbits.config.UserTokensConfig
+import net.wiringbits.config.{SessionsConfig, UserTokensConfig}
 import net.wiringbits.repositories.*
 import org.scalatest.concurrent.ScalaFutures.*
 import org.scalatest.wordspec.AnyWordSpec
@@ -35,6 +35,8 @@ trait RepositorySpec extends AnyWordSpec with PostgresSpec {
     val telegramReceipt = new TelegramReceiptRepository(db)(using Executors.databaseEC, clock)
     val mcp = new McpRepository(db)(using Executors.databaseEC, clock)
     val rateLimitWindows = new RateLimitWindowRepository(db)(using Executors.databaseEC)
+    val sessions =
+      new SessionsRepository(db, SessionsConfig(7.days, 1.hour, 30.days))(using Executors.databaseEC, clock)
     val components =
       RepositoryComponents(
         db,
@@ -57,7 +59,8 @@ trait RepositorySpec extends AnyWordSpec with PostgresSpec {
         telegram,
         telegramReceipt,
         mcp,
-        rateLimitWindows
+        rateLimitWindows,
+        sessions
       )
     runTest(components)
   }
