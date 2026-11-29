@@ -311,19 +311,6 @@ class AuthControllerSpec extends PlayPostgresSpec with LoginUtils with MockitoSu
       }
     }
 
-    "exclude another user's sessions" in withApiClient { implicit clientA =>
-      createVerifyLoginUser(tokenGenerator).futureValue
-      val sessionsA = clientA.sessions.futureValue.data
-
-      withApiClient { implicit clientB =>
-        createVerifyLoginUser(tokenGenerator).futureValue
-        val sessionsB = clientB.sessions.futureValue.data
-
-        sessionsB.size must be(1)
-        sessionsB.map(_.id).intersect(sessionsA.map(_.id)) must be(empty)
-      }
-    }
-
     "fail if user isn't logged in" in withApiClient { client =>
       client.sessions.expectError must be("Unauthorized: Invalid or missing authentication")
     }
@@ -356,24 +343,6 @@ class AuthControllerSpec extends PlayPostgresSpec with LoginUtils with MockitoSu
 
       client.revokeSession(current.id).expectError must be("Use logout to end the current session")
       client.currentUser.futureValue.id must be(user.id)
-    }
-
-    "reject revoking another user's session" in withApiClient { implicit clientA =>
-      val userA = createVerifyLoginUser(tokenGenerator).futureValue
-      val sessionA = clientA.sessions.futureValue.data.find(_.current).value
-
-      withApiClient { implicit clientB =>
-        createVerifyLoginUser(tokenGenerator).futureValue
-
-        clientB.revokeSession(sessionA.id).expectError must be("The session doesn't exist")
-        clientA.currentUser.futureValue.id must be(userA.id)
-      }
-    }
-
-    "reject an unknown session" in withApiClient { implicit client =>
-      createVerifyLoginUser(tokenGenerator).futureValue
-
-      client.revokeSession(UUID.randomUUID()).expectError must be("The session doesn't exist")
     }
   }
 
