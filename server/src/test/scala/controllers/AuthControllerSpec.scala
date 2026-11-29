@@ -13,6 +13,7 @@ import net.wiringbits.services.SessionService
 import net.wiringbits.util.{SessionTokens, TokenGenerator}
 import org.mockito.ArgumentMatchers.any
 import org.mockito.Mockito.*
+import org.scalatest.OptionValues
 import org.scalatestplus.mockito.MockitoSugar
 import play.api.inject
 import play.api.inject.guice.GuiceApplicationBuilder
@@ -26,7 +27,7 @@ import java.time.{Clock, Instant}
 import java.util.UUID
 import scala.concurrent.Future
 
-class AuthControllerSpec extends PlayPostgresSpec with LoginUtils with MockitoSugar {
+class AuthControllerSpec extends PlayPostgresSpec with LoginUtils with MockitoSugar with OptionValues {
 
   def userTokensRepository: UserTokensRepository = app.injector.instanceOf(classOf[UserTokensRepository])
   private def sessionService: SessionService = app.injector.instanceOf[SessionService]
@@ -269,6 +270,124 @@ class AuthControllerSpec extends PlayPostgresSpec with LoginUtils with MockitoSu
 
     "fail if user isn't logged in" in withApiClient { client =>
       client.logoutEverywhere.expectError must be("Unauthorized: Invalid or missing authentication")
+    }
+  }
+
+  "POST /auth/logout-other-sessions" should {
+    "keep the current session and sign out the others" in withApiClient { implicit clientA =>
+      val email = randomEmail()
+      val user = createVerifyLoginUser(tokenGenerator, emailMaybe = Some(email)).futureValue
+
+      withApiClient { clientB =>
+        clientB.login(Login.Request(email, Password.trusted("test123..."), Captcha.trusted("test"))).futureValue
+
+        clientA.logoutOtherSessions.futureValue
+
+        clientA.currentUser.futureValue.id must be(user.id)
+        clientB.currentUser.expectError must be("Unauthorized: Invalid or missing authentication")
+      }
+    }
+
+    "fail if user isn't logged in" in withApiClient { client =>
+      client.logoutOtherSessions.expectError must be("Unauthorized: Invalid or missing authentication")
+    }
+  }
+
+  "GET /auth/sessions" should {
+    "list the user's sessions, marking only the current one" in withApiClient { implicit clientA =>
+      val email = randomEmail()
+      createVerifyLoginUser(tokenGenerator, emailMaybe = Some(email)).futureValue
+
+      withApiClient { clientB =>
+        clientB.login(Login.Request(email, Password.trusted("test123..."), Captcha.trusted("test"))).futureValue
+
+        val sessionsA = clientA.sessions.futureValue.data
+        val sessionsB = clientB.sessions.futureValue.data
+
+        sessionsA.size must be(2)
+        sessionsA.count(_.current) must be(1)
+        sessionsB.map(_.id).toSet must be(sessionsA.map(_.id).toSet)
+        sessionsB.find(_.current).map(_.id) must not be sessionsA.find(_.current).map(_.id)
+      }
+    }
+
+    "exclude another user's sessions" in withApiClient { implicit clientA =>
+      createVerifyLoginUser(tokenGenerator).futureValue
+      val sessionsA = clientA.sessions.futureValue.data
+
+      withApiClient { implicit clientB =>
+        createVerifyLoginUser(tokenGenerator).futureValue
+        val sessionsB = clientB.sessions.futureValue.data
+
+        sessionsB.size must be(1)
+        sessionsB.map(_.id).intersect(sessionsA.map(_.id)) must be(empty)
+      }
+    }
+
+    "fail if user isn't logged in" in withApiClient { client =>
+      client.sessions.expectError must be("Unauthorized: Invalid or missing authentication")
+    }
+  }
+
+  "DELETE /auth/sessions/{sessionId}" should {
+    "sign out only the given session" in withApiClient { implicit clientA =>
+      val email = randomEmail()
+      val user = createVerifyLoginUser(tokenGenerator, emailMaybe = Some(email)).futureValue
+
+      withApiClient { clientB =>
+        clientB.login(Login.Request(email, Password.trusted("test123..."), Captcha.trusted("test"))).futureValue
+
+        withApiClient { clientC =>
+          clientC.login(Login.Request(email, Password.trusted("test123..."), Captcha.trusted("test"))).futureValue
+          val sessionB = clientB.sessions.futureValue.data.find(_.current).value
+
+          clientA.revokeSession(sessionB.id).futureValue
+
+          clientB.currentUser.expectError must be("Unauthorized: Invalid or missing authentication")
+          clientA.currentUser.futureValue.id must be(user.id)
+          clientC.currentUser.futureValue.id must be(user.id)
+        }
+      }
+    }
+
+    "reject revoking the current session" in withApiClient { implicit client =>
+      val user = createVerifyLoginUser(tokenGenerator).futureValue
+      val current = client.sessions.futureValue.data.find(_.current).value
+
+      client.revokeSession(current.id).expectError must be("Use logout to end the current session")
+      client.currentUser.futureValue.id must be(user.id)
+    }
+
+    "reject revoking another user's session" in withApiClient { implicit clientA =>
+      val userA = createVerifyLoginUser(tokenGenerator).futureValue
+      val sessionA = clientA.sessions.futureValue.data.find(_.current).value
+
+      withApiClient { implicit clientB =>
+        createVerifyLoginUser(tokenGenerator).futureValue
+
+        clientB.revokeSession(sessionA.id).expectError must be("The session doesn't exist")
+        clientA.currentUser.futureValue.id must be(userA.id)
+      }
+    }
+
+    "reject an unknown session" in withApiClient { implicit client =>
+      createVerifyLoginUser(tokenGenerator).futureValue
+
+      client.revokeSession(UUID.randomUUID()).expectError must be("The session doesn't exist")
+    }
+  }
+
+  "POST /auth/extend-session" should {
+    "return a future expiry" in withApiClient { implicit client =>
+      createVerifyLoginUser(tokenGenerator).futureValue
+
+      val response = client.extendSession.futureValue
+
+      response.expiresOn.isAfter(clock.instant()) must be(true)
+    }
+
+    "fail if user isn't logged in" in withApiClient { client =>
+      client.extendSession.expectError must be("Unauthorized: Invalid or missing authentication")
     }
   }
 

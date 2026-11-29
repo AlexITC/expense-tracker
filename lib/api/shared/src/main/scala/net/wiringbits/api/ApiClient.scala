@@ -2,7 +2,17 @@ package net.wiringbits.api
 
 import net.wiringbits.api.endpoints.*
 import net.wiringbits.api.models.*
-import net.wiringbits.api.models.auth.{AuthenticatedSession, GetCurrentUser, Login, Logout, LogoutEverywhere}
+import net.wiringbits.api.models.auth.{
+  AuthenticatedSession,
+  ExtendSession,
+  GetCurrentUser,
+  GetSessions,
+  Login,
+  Logout,
+  LogoutEverywhere,
+  LogoutOtherSessions,
+  RevokeSession
+}
 import net.wiringbits.api.models.environmentconfig.GetEnvironmentConfig
 import net.wiringbits.api.models.categories.*
 import net.wiringbits.api.models.bankstatements.*
@@ -108,6 +118,18 @@ class ApiClient(config: ApiClient.Config)(implicit
 
   def currentUser: Future[GetCurrentUser.Response] =
     handleRequest(AuthEndpoints.getCurrentUser, dummyUserId)
+
+  def extendSession: Future[ExtendSession.Response] =
+    handleRequest(AuthEndpoints.extendSession, dummySession)
+
+  def sessions: Future[GetSessions.Response] =
+    handleRequest(AuthEndpoints.getSessions, dummySession)
+
+  def revokeSession(sessionId: UUID): Future[RevokeSession.Response] =
+    handleRequest(AuthEndpoints.revokeSession, (sessionId, dummySession))
+
+  def logoutOtherSessions: Future[LogoutOtherSessions.Response] =
+    handleRequest(AuthEndpoints.logoutOtherSessions, dummySession)
 
   def updateUser(request: UpdateUser.Request): Future[UpdateUser.Response] =
     handleRequest(UsersEndpoints.update, (request, dummyUserId))
