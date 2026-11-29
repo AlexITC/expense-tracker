@@ -17,6 +17,9 @@ class SessionsRepositorySpec extends RepositorySpec with RepositoryUtils {
   private val t0 = Instant.now().truncatedTo(ChronoUnit.MILLIS)
   private val config = SessionsConfig(idleTimeout = 7.days, extendEvery = 1.hour, maxAge = 30.days)
 
+  // The database is shared with the controller specs running in parallel, and creating a session sweeps the expired
+  // ones of every user. So a session must never be created at a time past what is live for the real clock, otherwise
+  // it would delete the sessions of the other specs.
   private def at(instant: Instant)(using repositories: RepositoryComponents): SessionsRepository =
     new SessionsRepository(repositories.database, config)(using
       Executors.databaseEC,
@@ -62,9 +65,10 @@ class SessionsRepositorySpec extends RepositorySpec with RepositoryUtils {
     "delete other users' expired sessions" in withRepositories() { implicit repositories =>
       val userA = createUser().futureValue
       val userB = createUser().futureValue
-      val expired = createSession(userA.id)
-      val live = createSession(userA.id, startedAt = days(5))
-      createSession(userB.id, startedAt = days(8))
+      // started over a week ago, so it is expired against the real clock too
+      val expired = createSession(userA.id, startedAt = t0.minus(8, ChronoUnit.DAYS))
+      val live = createSession(userA.id, startedAt = days(1))
+      createSession(userB.id)
 
       val remaining = repositories.database.withConnection { implicit conn =>
         SQL"SELECT id::TEXT AS id FROM sessions WHERE user_id = ${userA.id.toString}::UUID"
