@@ -177,9 +177,20 @@ object UsersEndpoints {
 
   def createTelegramLinkToken(implicit
       authHandler: ServerRequest => Future[UUID]
-  ): Endpoint[Unit, Future[UUID], ErrorResponse, CreateTelegramLinkToken.Response, Any] =
+  ): Endpoint[
+    Unit,
+    (CreateTelegramLinkToken.Request, Future[UUID]),
+    ErrorResponse,
+    CreateTelegramLinkToken.Response,
+    Any
+  ] =
     baseEndpoint.post
       .in("telegram-link-token")
+      .in(
+        jsonBody[CreateTelegramLinkToken.Request]
+          .description("The current password")
+          .example(CreateTelegramLinkToken.Request(password = Password.trusted("currentPassword")))
+      )
       .in(userAuth)
       .out(
         jsonBody[CreateTelegramLinkToken.Response]
@@ -190,12 +201,18 @@ object UsersEndpoints {
       )
       .errorOut(oneOf(HttpErrors.badRequest))
       .summary("Creates a Telegram link token for the authenticated user")
+      .description("Requires the current password")
 
   def createMcpToken(implicit
       authHandler: ServerRequest => Future[UUID]
-  ): Endpoint[Unit, Future[UUID], ErrorResponse, CreateMcpToken.Response, Any] =
+  ): Endpoint[Unit, (CreateMcpToken.Request, Future[UUID]), ErrorResponse, CreateMcpToken.Response, Any] =
     baseEndpoint.post
       .in("mcp-token")
+      .in(
+        jsonBody[CreateMcpToken.Request]
+          .description("The current password")
+          .example(CreateMcpToken.Request(password = Password.trusted("currentPassword")))
+      )
       .in(userAuth)
       .out(
         jsonBody[CreateMcpToken.Response]
@@ -206,6 +223,7 @@ object UsersEndpoints {
       )
       .errorOut(oneOf(HttpErrors.badRequest))
       .summary("Creates an MCP API token for the authenticated user")
+      .description("Requires the current password")
 
   def routes(implicit authHandler: ServerRequest => Future[UUID]): List[AnyEndpoint] = List(
     create,

@@ -1,6 +1,11 @@
 package net.wiringbits.actions.users
 
-import net.wiringbits.repositories.TelegramRepository
+import net.wiringbits.api.models.users.CreateTelegramLinkToken
+import net.wiringbits.common.models.{Email, Name, Password}
+import net.wiringbits.repositories.models.User
+import net.wiringbits.repositories.{TelegramRepository, UsersRepository}
+import net.wiringbits.validations.CurrentPasswordChecker
+import net.wiringbits.util.EmailMessage
 import org.mockito.ArgumentCaptor
 import org.mockito.ArgumentMatchers.any
 import org.mockito.Mockito.*
@@ -22,15 +27,30 @@ class CreateTelegramLinkTokenActionSpec extends AnyWordSpec with Matchers with S
   private val fixedClock = Clock.fixed(fixedInstant, ZoneOffset.UTC)
   private val secureRandom = new SecureRandom()
 
-  private def newAction(repo: TelegramRepository) =
-    new CreateTelegramLinkTokenAction(repo, secureRandom)(using global, fixedClock)
+  private val user = User(
+    id = UUID.randomUUID(),
+    name = Name.trusted("Test"),
+    email = Email.trusted("test@example.com"),
+    createdAt = fixedInstant,
+    verifiedOn = Some(fixedInstant),
+    sessionVersion = 0
+  )
+  private val request = CreateTelegramLinkToken.Request(Password.trusted("test123..."))
+
+  private def newAction(repo: TelegramRepository) = {
+    val usersRepository = mock[UsersRepository]
+    when(usersRepository.sendEmail(any[UUID](), any[EmailMessage]())).thenReturn(Future.unit)
+    val checker = mock[CurrentPasswordChecker]
+    when(checker.apply(any[UUID](), any[Password]())).thenReturn(Future.successful(user))
+    new CreateTelegramLinkTokenAction(repo, usersRepository, checker, secureRandom)(using global, fixedClock)
+  }
 
   "CreateTelegramLinkTokenAction" should {
     "return a response with a 32-character token" in {
       val repo = mock[TelegramRepository]
       when(repo.createLinkToken(any[String](), any[UUID](), any[Instant]())).thenReturn(Future.unit)
 
-      val response = newAction(repo)(UUID.randomUUID()).futureValue
+      val response = newAction(repo)(UUID.randomUUID(), request).futureValue
 
       response.token.value.length must be(32)
     }
@@ -40,7 +60,7 @@ class CreateTelegramLinkTokenActionSpec extends AnyWordSpec with Matchers with S
       val tokenCaptor = ArgumentCaptor.forClass(classOf[String])
       when(repo.createLinkToken(any[String](), any[UUID](), any[Instant]())).thenReturn(Future.unit)
 
-      val response = newAction(repo)(UUID.randomUUID()).futureValue
+      val response = newAction(repo)(UUID.randomUUID(), request).futureValue
 
       verify(repo).createLinkToken(tokenCaptor.capture(), any[UUID](), any[Instant]())
       val storedToken = tokenCaptor.getValue
@@ -54,8 +74,8 @@ class CreateTelegramLinkTokenActionSpec extends AnyWordSpec with Matchers with S
 
       val action = newAction(repo)
       val userId = UUID.randomUUID()
-      val token1 = action(userId).futureValue.token.value
-      val token2 = action(userId).futureValue.token.value
+      val token1 = action(userId, request).futureValue.token.value
+      val token2 = action(userId, request).futureValue.token.value
 
       token1 must not equal token2
     }
@@ -65,7 +85,7 @@ class CreateTelegramLinkTokenActionSpec extends AnyWordSpec with Matchers with S
       val expiresAtCaptor = ArgumentCaptor.forClass(classOf[Instant])
       when(repo.createLinkToken(any[String](), any[UUID](), any[Instant]())).thenReturn(Future.unit)
 
-      newAction(repo)(UUID.randomUUID()).futureValue
+      newAction(repo)(UUID.randomUUID(), request).futureValue
 
       verify(repo).createLinkToken(any[String](), any[UUID](), expiresAtCaptor.capture())
       expiresAtCaptor.getValue must be(fixedInstant.plus(15, ChronoUnit.MINUTES))
@@ -77,7 +97,7 @@ class CreateTelegramLinkTokenActionSpec extends AnyWordSpec with Matchers with S
       when(repo.createLinkToken(any[String](), any[UUID](), any[Instant]())).thenReturn(Future.unit)
 
       val userId = UUID.randomUUID()
-      newAction(repo)(userId).futureValue
+      newAction(repo)(userId, request).futureValue
 
       verify(repo).createLinkToken(any[String](), userIdCaptor.capture(), any[Instant]())
       userIdCaptor.getValue must be(userId)

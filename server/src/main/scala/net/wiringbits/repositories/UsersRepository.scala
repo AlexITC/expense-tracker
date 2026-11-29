@@ -105,6 +105,13 @@ class UsersRepository @Inject() (
     }
   }
 
+  /** Queues a notification for the user, for events that don't change anything in the users tables. */
+  def sendEmail(userId: UUID, emailMessage: EmailMessage): Future[Unit] = Future {
+    database.withTransaction { implicit conn =>
+      sendEmailLater(userId, emailMessage)
+    }
+  }
+
   private def sendEmailLater(userId: UUID, emailMessage: EmailMessage)(implicit conn: Connection): Unit = {
     val userOpt = UsersDAO.find(userId)
     userOpt.foreach { user =>

@@ -118,11 +118,11 @@ class ApiClient(config: ApiClient.Config)(implicit
       }
   }
 
-  def createTelegramLinkToken: Future[CreateTelegramLinkToken.Response] =
-    handleRequest(UsersEndpoints.createTelegramLinkToken, dummyUserId)
+  def createTelegramLinkToken(request: CreateTelegramLinkToken.Request): Future[CreateTelegramLinkToken.Response] =
+    handleRequest(UsersEndpoints.createTelegramLinkToken, (request, dummyUserId))
 
-  def createMcpToken: Future[CreateMcpToken.Response] =
-    handleRequest(UsersEndpoints.createMcpToken, dummyUserId)
+  def createMcpToken(request: CreateMcpToken.Request): Future[CreateMcpToken.Response] =
+    handleRequest(UsersEndpoints.createMcpToken, (request, dummyUserId))
 
   def getEnvironmentConfig: Future[GetEnvironmentConfig.Response] =
     handleRequest(EnvironmentConfigEndpoints.getEnvironmentConfig, ())

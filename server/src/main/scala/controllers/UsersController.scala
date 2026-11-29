@@ -97,24 +97,26 @@ class UsersController @Inject() (
   }
 
   private def createTelegramLinkToken(
+      request: CreateTelegramLinkToken.Request,
       userIdF: Future[UUID]
   ): Future[Either[ErrorResponse, CreateTelegramLinkToken.Response]] =
     handleRequest {
       for {
         userId <- userIdF
         _ = logger.info(s"Create Telegram link token: $userId")
-        response <- createTelegramLinkTokenAction(userId)
+        response <- createTelegramLinkTokenAction(userId, request)
       } yield Right(response)
     }
 
   private def createMcpToken(
+      request: CreateMcpToken.Request,
       userIdF: Future[UUID]
   ): Future[Either[ErrorResponse, CreateMcpToken.Response]] =
     handleRequest {
       for {
         userId <- userIdF
         _ = logger.info(s"Create MCP API token: $userId")
-        response <- createMcpTokenAction(userId)
+        response <- createMcpTokenAction(userId, request)
       } yield Right(response)
     }
 

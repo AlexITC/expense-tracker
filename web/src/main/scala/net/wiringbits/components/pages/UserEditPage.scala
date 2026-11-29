@@ -3,8 +3,9 @@ package net.wiringbits.components.pages
 import com.olvind.mui.muiMaterial.components as mui
 import net.wiringbits.AppContext
 import net.wiringbits.api.models.environmentconfig.GetEnvironmentConfig
-import net.wiringbits.common.models.{McpApiToken, TelegramLinkToken}
-import net.wiringbits.components.widgets.{EditPasswordForm, UserInfo}
+import net.wiringbits.api.models.users.{CreateMcpToken, CreateTelegramLinkToken}
+import net.wiringbits.common.models.{McpApiToken, Password, TelegramLinkToken}
+import net.wiringbits.components.widgets.{EditPasswordForm, PasswordConfirmDialog, UserInfo}
 import net.wiringbits.core.{I18nHooks, SafeHooks}
 import net.wiringbits.models.UserMenuOption.{EditPassword, EditSummary}
 import net.wiringbits.models.{User, UserMenuOption}
@@ -51,6 +52,8 @@ object UserEditPage {
     val (menuOption, setMenuOption) = Hooks.useState[UserMenuOption](UserMenuOption.EditSummary)
     val (telegramAction, setTelegramAction) = Hooks.useState[TokenAction[TelegramLinkToken]](TokenAction.Idle)
     val (mcpAction, setMcpAction) = Hooks.useState[TokenAction[McpApiToken]](TokenAction.Idle)
+    val (telegramDialogOpen, setTelegramDialogOpen) = Hooks.useState(false)
+    val (mcpDialogOpen, setMcpDialogOpen) = Hooks.useState(false)
     val (envConfig, setEnvConfig) = Hooks.useState[Option[GetEnvironmentConfig.Response]](None)
     val (logoutDialogOpen, setLogoutDialogOpen) = Hooks.useState(false)
     val logoutSubmit = SubmitHooks.useSubmit()
@@ -66,23 +69,31 @@ object UserEditPage {
       }
     })
 
-    def handleLinkTelegram(): Unit = {
+    def handleLinkTelegram(password: Password): Unit = {
       setTelegramAction(TokenAction.Working)
-      props.ctx.api.client.createTelegramLinkToken
+      props.ctx.api.client
+        .createTelegramLinkToken(CreateTelegramLinkToken.Request(password))
         .onComplete {
           case Success(res) =>
-            if (mounted.current) setTelegramAction(TokenAction.Loaded(res.token))
+            if (mounted.current) {
+              setTelegramDialogOpen(false)
+              setTelegramAction(TokenAction.Loaded(res.token))
+            }
           case Failure(ex) =>
             if (mounted.current) setTelegramAction(TokenAction.Failed(ex.getMessage))
         }
     }
 
-    def handleGenerateMcpToken(): Unit = {
+    def handleGenerateMcpToken(password: Password): Unit = {
       setMcpAction(TokenAction.Working)
-      props.ctx.api.client.createMcpToken
+      props.ctx.api.client
+        .createMcpToken(CreateMcpToken.Request(password))
         .onComplete {
           case Success(res) =>
-            if (mounted.current) setMcpAction(TokenAction.Loaded(res.token))
+            if (mounted.current) {
+              setMcpDialogOpen(false)
+              setMcpAction(TokenAction.Loaded(res.token))
+            }
           case Failure(ex) =>
             if (mounted.current) setMcpAction(TokenAction.Failed(ex.getMessage))
         }
@@ -139,7 +150,7 @@ object UserEditPage {
               .normal()("Link Telegram Account")
               .variant("contained")
               .disabled(telegramAction.isWorking)
-              .onClick(_ => handleLinkTelegram()),
+              .onClick(_ => setTelegramDialogOpen(true)),
             if (telegramAction.isWorking) CircularLoader()
             else Fragment(),
             telegramAction.tokenOpt match {
@@ -176,14 +187,11 @@ object UserEditPage {
                     .normal()("Regenerate")
                     .variant("outlined")
                     .disabled(telegramAction.isWorking)
-                    .onClick(_ => handleLinkTelegram())
+                    .onClick(_ => setTelegramDialogOpen(true))
                 )
               case None => Fragment()
             },
-            telegramAction.errorOpt match {
-              case Some(error) => ErrorLabel(error)
-              case None => Fragment()
-            }
+            Fragment()
           )
         )
       )
@@ -202,7 +210,7 @@ object UserEditPage {
               .normal()("Generate MCP API Token")
               .variant("contained")
               .disabled(mcpAction.isWorking)
-              .onClick(_ => handleGenerateMcpToken()),
+              .onClick(_ => setMcpDialogOpen(true)),
             if (mcpAction.isWorking) CircularLoader()
             else Fragment(),
             mcpAction.tokenOpt match {
@@ -229,14 +237,11 @@ object UserEditPage {
                     .normal()("Regenerate")
                     .variant("outlined")
                     .disabled(mcpAction.isWorking)
-                    .onClick(_ => handleGenerateMcpToken())
+                    .onClick(_ => setMcpDialogOpen(true))
                 )
               case None => Fragment()
             },
-            mcpAction.errorOpt match {
-              case Some(error) => ErrorLabel(error)
-              case None => Fragment()
-            }
+            Fragment()
           )
         )
       )
@@ -300,7 +305,25 @@ object UserEditPage {
       telegramSection,
       mcpSection,
       sessionsSection,
-      logoutEverywhereDialog
+      logoutEverywhereDialog,
+      PasswordConfirmDialog(
+        open = telegramDialogOpen,
+        title = "Link Telegram account",
+        description = "Enter your current password to create a Telegram link token.",
+        submitting = telegramAction.isWorking,
+        error = telegramAction.errorOpt,
+        onConfirm = handleLinkTelegram,
+        onCancel = () => setTelegramDialogOpen(false)
+      ),
+      PasswordConfirmDialog(
+        open = mcpDialogOpen,
+        title = "Generate MCP API token",
+        description = "Enter your current password to generate an MCP API token. Any previous token stops working.",
+        submitting = mcpAction.isWorking,
+        error = mcpAction.errorOpt,
+        onConfirm = handleGenerateMcpToken,
+        onCancel = () => setMcpDialogOpen(false)
+      )
     )
   }
 

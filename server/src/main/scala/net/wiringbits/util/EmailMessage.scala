@@ -66,4 +66,37 @@ object EmailMessage {
     EmailMessage(subject = subject, body = body)
   }
 
+  def mcpTokenCreated(name: Name): EmailMessage = {
+    val subject = "A new MCP API token was created"
+    val body =
+      s"""Hi ${name.string.htmlEscape},
+         |<h2>A new MCP API token was created for your account.</h2>
+         |If this was not you, click the 'Forgot password' link on the sign in page and follow the steps to reset your password.
+         |""".stripMargin
+
+    EmailMessage(subject = subject, body = body)
+  }
+
+  def telegramLinkTokenCreated(name: Name): EmailMessage = {
+    val subject = "A Telegram link token was created"
+    val body =
+      s"""Hi ${name.string.htmlEscape},
+         |<h2>A token to link a Telegram account was created for your account.</h2>
+         |If this was not you, click the 'Forgot password' link on the sign in page and follow the steps to reset your password.
+         |""".stripMargin
+
+    EmailMessage(subject = subject, body = body)
+  }
+
+  def logoutEverywhere(name: Name): EmailMessage = {
+    val subject = "You were signed out of all devices"
+    val body =
+      s"""Hi ${name.string.htmlEscape},
+         |<h2>Every session of your account was signed out.</h2>
+         |If this was not you, click the 'Forgot password' link on the sign in page and follow the steps to reset your password.
+         |""".stripMargin
+
+    EmailMessage(subject = subject, body = body)
+  }
+
 }

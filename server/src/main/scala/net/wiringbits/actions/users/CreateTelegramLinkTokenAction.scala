@@ -2,7 +2,9 @@ package net.wiringbits.actions.users
 
 import net.wiringbits.api.models.users.CreateTelegramLinkToken
 import net.wiringbits.common.models.TelegramLinkToken
-import net.wiringbits.repositories.TelegramRepository
+import net.wiringbits.repositories.{TelegramRepository, UsersRepository}
+import net.wiringbits.validations.CurrentPasswordChecker
+import net.wiringbits.util.EmailMessage
 
 import java.security.{MessageDigest, SecureRandom}
 import java.time.Clock
@@ -14,10 +16,20 @@ import scala.concurrent.{ExecutionContext, Future}
 
 class CreateTelegramLinkTokenAction @Inject() (
     telegramRepository: TelegramRepository,
+    usersRepository: UsersRepository,
+    currentPasswordChecker: CurrentPasswordChecker,
     secureRandom: SecureRandom
 )(implicit ec: ExecutionContext, clock: Clock) {
 
-  def apply(userId: UUID): Future[CreateTelegramLinkToken.Response] = {
+  def apply(userId: UUID, request: CreateTelegramLinkToken.Request): Future[CreateTelegramLinkToken.Response] = {
+    for {
+      user <- currentPasswordChecker(userId, request.password)
+      response <- create(userId)
+      _ <- usersRepository.sendEmail(userId, EmailMessage.telegramLinkTokenCreated(user.name))
+    } yield response
+  }
+
+  private def create(userId: UUID): Future[CreateTelegramLinkToken.Response] = {
     val bytes = new Array[Byte](16)
     secureRandom.nextBytes(bytes)
     val token = HexFormat.of().formatHex(bytes)
