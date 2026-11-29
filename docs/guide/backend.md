@@ -63,7 +63,7 @@ createUser.serverLogic { request => handleRequest { ... } }
 
 **RULE-BE-002 — Auth via `.in(userAuth)`**
 
-Protect endpoints by adding `.in(userAuth)` in the endpoint definition, not by checking the session manually in controller logic. The injected `SessionAuthenticator.authHandler` (each controller injects `SessionAuthenticator` and does `import sessionAuthenticator.authHandler`) reads the cookie's `id` and `sessionVersion`, validates them against `users.session_version` via `ValidateSessionAction`, and passes the user id as a `Future[UUID]` to `serverLogic`. Cookies without a `sessionVersion`, or with a stale one, are rejected. Password change, password reset and `UsersRepository.logoutEverywhere` bump the version, which revokes existing sessions (password change re-issues the current device's cookie).
+Protect endpoints by adding `.in(userAuth)` in the endpoint definition, not by checking the session manually in controller logic. Controllers inject `SessionAuthenticator`, and the package-level implicits in `controllers/package.scala` expose its handlers to the endpoints. The session cookie carries only `sid`, a random token. `ValidateSessionAction` hashes it with `SessionTokens.hash` and looks up a live row in the `sessions` table (only the SHA-256 hash is stored), then `authHandler` passes the user id as a `Future[UUID]` to `serverLogic`. Endpoints that act on the current session itself (e.g. logout) use `.in(sessionAuth)` instead, which yields a `Future[AuthenticatedSession]` with the user id and the session id. Cookies without a `sid`, or whose token is unknown, expired or revoked, are rejected. Login and password change start a new session through `SessionService.start`. Logout deletes the current session row, while password change, password reset and logout everywhere delete every session of the user (password change then re-issues the current device's cookie with a fresh session).
 
 ```scala
 // lib/api/shared — mark as protected
@@ -75,7 +75,7 @@ getMe.serverLogic { userId => handleRequest { actions.getUser(userId) } }
 ```
 
 @file: lib/api/shared/src/main/scala/net/wiringbits/api/endpoints/AuthEndpoints.scala  
-@file: server/src/main/scala/controllers/package.scala (SessionAuthenticator.authHandler)
+@file: server/src/main/scala/controllers/package.scala (SessionAuthenticator.sessionHandler, SessionAuthenticator.authHandler)
 
 **RULE-BE-003 — All handlers wrapped in `handleRequest`**
 

@@ -8,8 +8,9 @@ import net.wiringbits.apis.models.EmailRequest
 import net.wiringbits.apis.{EmailApi, ReCaptchaApi}
 import net.wiringbits.common.models.*
 import net.wiringbits.config.UserTokensConfig
-import net.wiringbits.repositories.UserTokensRepository
-import net.wiringbits.util.TokenGenerator
+import net.wiringbits.repositories.{SessionsRepository, UserTokensRepository}
+import net.wiringbits.services.SessionService
+import net.wiringbits.util.{SessionTokens, TokenGenerator}
 import org.mockito.ArgumentMatchers.any
 import org.mockito.Mockito.*
 import org.scalatestplus.mockito.MockitoSugar
@@ -28,6 +29,7 @@ import scala.concurrent.Future
 class AuthControllerSpec extends PlayPostgresSpec with LoginUtils with MockitoSugar {
 
   def userTokensRepository: UserTokensRepository = app.injector.instanceOf(classOf[UserTokensRepository])
+  private def sessionService: SessionService = app.injector.instanceOf[SessionService]
 
   private val clock = mock[Clock]
   when(clock.instant).thenReturn(Instant.now())
@@ -188,26 +190,47 @@ class AuthControllerSpec extends PlayPostgresSpec with LoginUtils with MockitoSu
       error must be("Unauthorized: Invalid or missing authentication")
     }
 
-    "reject a session cookie without a session version" in withApiClient { implicit client =>
-      val userId = createVerifyLoginUser(tokenGenerator).futureValue.id
+    "reject a session cookie without a sid, like the old id and session version format" in withApiClient {
+      implicit client =>
+        val userId = createVerifyLoginUser(tokenGenerator).futureValue.id
 
-      val body = getMeWithSession(Map("id" -> userId.toString))
+        val body = getMeWithSession(Map("id" -> userId.toString, "sessionVersion" -> "0"))
 
-      body must include("Unauthorized: Invalid or missing authentication")
+        body must include("Unauthorized: Invalid or missing authentication")
     }
 
-    "accept a session cookie with the current session version" in withApiClient { implicit client =>
+    "accept a session cookie with a live token" in withApiClient { implicit client =>
       val userId = createVerifyLoginUser(tokenGenerator).futureValue.id
+      val token = sessionService.start(userId).futureValue
 
-      val body = getMeWithSession(Map("id" -> userId.toString, "sessionVersion" -> "0"))
+      val body = getMeWithSession(Map("sid" -> token))
 
       body must include(userId.toString)
     }
 
-    "reject a session cookie with a stale session version" in withApiClient { implicit client =>
-      val userId = createVerifyLoginUser(tokenGenerator).futureValue.id
+    "reject a session cookie with an unknown token" in withApiClient { implicit client =>
+      createVerifyLoginUser(tokenGenerator).futureValue
 
-      val body = getMeWithSession(Map("id" -> userId.toString, "sessionVersion" -> "1"))
+      val body = getMeWithSession(Map("sid" -> SessionTokens.generate()))
+
+      body must include("Unauthorized: Invalid or missing authentication")
+    }
+
+    "reject a session cookie carrying the stored hash instead of the token" in withApiClient { implicit client =>
+      val userId = createVerifyLoginUser(tokenGenerator).futureValue.id
+      val token = sessionService.start(userId).futureValue
+
+      val body = getMeWithSession(Map("sid" -> SessionTokens.hash(token)))
+
+      body must include("Unauthorized: Invalid or missing authentication")
+    }
+
+    "reject a session cookie with a revoked token" in withApiClient { implicit client =>
+      val userId = createVerifyLoginUser(tokenGenerator).futureValue.id
+      val token = sessionService.start(userId).futureValue
+      app.injector.instanceOf[SessionsRepository].deleteAll(userId).futureValue
+
+      val body = getMeWithSession(Map("sid" -> token))
 
       body must include("Unauthorized: Invalid or missing authentication")
     }

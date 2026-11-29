@@ -95,8 +95,7 @@ package object daos {
       "name",
       "email",
       "created_at",
-      "verified_on",
-      "session_version"
+      "verified_on"
     )
   }
 

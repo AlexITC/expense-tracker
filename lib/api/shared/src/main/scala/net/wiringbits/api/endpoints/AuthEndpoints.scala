@@ -1,7 +1,7 @@
 package net.wiringbits.api.endpoints
 
 import net.wiringbits.api.models
-import net.wiringbits.api.models.auth.{GetCurrentUser, Login, Logout, LogoutEverywhere}
+import net.wiringbits.api.models.auth.{AuthenticatedSession, GetCurrentUser, Login, Logout, LogoutEverywhere}
 import net.wiringbits.api.models.ErrorResponse
 import net.wiringbits.common.models.{Captcha, Email, Name, Password}
 import sttp.tapir.*
@@ -47,16 +47,16 @@ object AuthEndpoints {
       .description("Sets a session cookie to authenticate the following requests")
 
   def logout(implicit
-      authHandler: ServerRequest => Future[UUID]
-  ): Endpoint[Unit, Future[UUID], ErrorResponse, (Logout.Response, String), Any] =
+      sessionHandler: ServerRequest => Future[AuthenticatedSession]
+  ): Endpoint[Unit, Future[AuthenticatedSession], ErrorResponse, (Logout.Response, String), Any] =
     baseEndpoint.post
       .in("logout")
-      .in(userAuth)
+      .in(sessionAuth)
       .out(jsonBody[Logout.Response].description("Successful logout").example(Logout.Response()))
       .out(setSessionHeader)
       .errorOut(oneOf(HttpErrors.badRequest))
       .summary("Logout from the app")
-      .description("Clears the session cookie that's stored securely")
+      .description("Revokes the current session and clears the session cookie that's stored securely")
 
   def logoutEverywhere(implicit
       authHandler: ServerRequest => Future[UUID]
@@ -96,7 +96,10 @@ object AuthEndpoints {
       )
       .summary("Get the details for the authenticated user")
 
-  def routes(implicit authHandler: ServerRequest => Future[UUID]): List[AnyEndpoint] = List(
+  def routes(implicit
+      authHandler: ServerRequest => Future[UUID],
+      sessionHandler: ServerRequest => Future[AuthenticatedSession]
+  ): List[AnyEndpoint] = List(
     login,
     logout,
     logoutEverywhere,

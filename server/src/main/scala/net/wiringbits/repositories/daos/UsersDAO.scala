@@ -14,14 +14,13 @@ object UsersDAO {
   def create(request: User.CreateUser, createdAt: Instant)(implicit conn: Connection): Unit = {
     val _ = SQL"""
         INSERT INTO users
-          (user_id, name, email, password, created_at, session_version)
+          (user_id, name, email, password, created_at)
         VALUES (
           ${request.id.toString}::UUID,
           ${request.name.string},
           ${request.email.string},
           ${request.hashedPassword},
-          $createdAt,
-          0
+          $createdAt
         )
         """
       .execute()
@@ -29,14 +28,14 @@ object UsersDAO {
 
   def all()(implicit conn: Connection): List[User] = {
     SQL"""
-        SELECT user_id, name, email, created_at, verified_on, session_version
+        SELECT user_id, name, email, created_at, verified_on
         FROM users
         """.as(userParser.*)
   }
 
   def find(email: Email)(implicit conn: Connection): Option[User] = {
     SQL"""
-        SELECT user_id, name, email, created_at, verified_on, session_version
+        SELECT user_id, name, email, created_at, verified_on
         FROM users
         WHERE email = ${email.string}::CITEXT
         """.as(userParser.singleOpt)
@@ -44,7 +43,7 @@ object UsersDAO {
 
   def find(userId: UUID)(implicit conn: Connection): Option[User] = {
     SQL"""
-        SELECT user_id, name, email, created_at, verified_on, session_version
+        SELECT user_id, name, email, created_at, verified_on
         FROM users
         WHERE user_id = ${userId.toString}::UUID
         """.as(userParser.singleOpt)
@@ -79,7 +78,7 @@ object UsersDAO {
 
   def findUserForUpdate(userId: UUID)(implicit conn: Connection): Option[User] = {
     SQL"""
-        SELECT user_id, name, email, created_at, verified_on, session_version
+        SELECT user_id, name, email, created_at, verified_on
         FROM users
         WHERE user_id = ${userId.toString}::UUID
         FOR UPDATE NOWAIT
@@ -93,14 +92,5 @@ object UsersDAO {
         FROM users
         WHERE user_id = ${userId.toString}::UUID
         """.as(SqlParser.str("password").singleOpt)
-  }
-
-  def bumpSessionVersion(userId: UUID)(implicit conn: Connection): Int = {
-    SQL"""
-      UPDATE users
-      SET session_version = session_version + 1
-      WHERE user_id = ${userId.toString}::UUID
-      RETURNING session_version
-    """.as(SqlParser.int("session_version").singleOpt).getOrElse(throw new RuntimeException("User not found"))
   }
 }

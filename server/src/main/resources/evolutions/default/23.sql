@@ -15,3 +15,6 @@ CREATE TABLE sessions (
 
 CREATE INDEX sessions_user_id_index ON sessions USING BTREE (user_id);
 CREATE INDEX sessions_expires_on_index ON sessions USING BTREE (expires_on);
+
+-- The session version mechanism is replaced by the sessions table, cookies issued before this change stop working
+ALTER TABLE users DROP COLUMN session_version;

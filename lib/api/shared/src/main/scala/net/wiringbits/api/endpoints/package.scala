@@ -1,6 +1,7 @@
 package net.wiringbits.api
 
 import net.wiringbits.api.models.{ErrorResponse, errorResponseFormat}
+import net.wiringbits.api.models.auth.AuthenticatedSession
 import sttp.model.StatusCode
 import sttp.tapir.*
 import sttp.tapir.EndpointInput.AuthType
@@ -34,4 +35,10 @@ package object endpoints {
 
   def userAuth(implicit handleAuth: ServerRequest => Future[UUID]): EndpointInput.ExtractFromRequest[Future[UUID]] =
     extractFromRequest(handleAuth)
+
+  // for endpoints that act on the current session itself, not only on its user
+  def sessionAuth(implicit
+      handleSession: ServerRequest => Future[AuthenticatedSession]
+  ): EndpointInput.ExtractFromRequest[Future[AuthenticatedSession]] =
+    extractFromRequest(handleSession)
 }

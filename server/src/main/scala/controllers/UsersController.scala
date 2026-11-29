@@ -88,10 +88,10 @@ class UsersController @Inject() (
     for {
       userId <- userIdF
       _ = logger.info(s"Update password for: $userId")
-      // the action bumps the session version, which revokes every other device, re-issuing the cookie
-      // with the new version keeps the device that changed the password signed in
-      userSession <- updatePasswordAction(userId, request)
-      cookieEncoded <- playTapirBridge.setSession(userSession)
+      // the action revokes every session of the user, the cookie carries the fresh session it started
+      // so the device that changed the password stays signed in
+      token <- updatePasswordAction(userId, request)
+      cookieEncoded <- playTapirBridge.setSession(token)
       response = UpdatePassword.Response()
     } yield Right(response, cookieEncoded)
   }
