@@ -52,6 +52,8 @@ object ActiveSessions {
               if (mounted.current) {
                 revokeSubmit.fail(ex.getMessage)
                 setRevokingId(None)
+                // The session may already be gone (revoked elsewhere or expired), so re-sync the list
+                forceRefresh()
               }
           }
       }
