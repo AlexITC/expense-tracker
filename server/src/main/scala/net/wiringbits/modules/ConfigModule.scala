@@ -61,6 +61,14 @@ class ConfigModule extends AbstractModule {
 
   @Provides
   @Singleton
+  def sessionsConfig(global: Configuration): SessionsConfig = {
+    val config = SessionsConfig(global.get[Configuration]("sessions"))
+    logger.info(s"Config loaded: $config")
+    config
+  }
+
+  @Provides
+  @Singleton
   def awsConfig(global: Configuration): AWSConfig = {
     val config = AWSConfig(global.get[Configuration]("aws"))
     logger.info(s"Config loaded: $config")

@@ -246,49 +246,38 @@ class UsersRepositorySpec extends RepositorySpec with RepositoryUtils {
     }
   }
 
-  "session version" should {
-    "be incremented by resetPassword, keeping other users' versions" in withRepositories() { implicit repositories =>
-      val request = createUser().futureValue
-      val other = createUser().futureValue
+  "password changes" should {
+    "revoke the user's sessions on resetPassword, keeping other users' sessions" in withRepositories() {
+      implicit repositories =>
+        val request = createUser().futureValue
+        val other = createUser().futureValue
+        createSession(request.id)
+        val otherSession = createSession(other.id)
 
-      repositories.users.resetPassword(request.id, "test", EmailMessage.resetPassword(request.name)).futureValue
+        repositories.users.resetPassword(request.id, "test", EmailMessage.resetPassword(request.name)).futureValue
 
-      repositories.users.find(request.id).futureValue.value.sessionVersion must be(1)
-      repositories.users.find(other.id).futureValue.value.sessionVersion must be(0)
+        repositories.sessions.list(request.id).futureValue must be(empty)
+        repositories.sessions.list(other.id).futureValue.map(_.id) must be(List(otherSession.id))
     }
 
-    "be incremented by updatePassword, which returns the new version" in withRepositories() { implicit repositories =>
-      val request = createUser().futureValue
-      val other = createUser().futureValue
+    "revoke the user's sessions on updatePassword, keeping other users' sessions" in withRepositories() {
+      implicit repositories =>
+        val request = createUser().futureValue
+        val other = createUser().futureValue
+        createSession(request.id)
+        val otherSession = createSession(other.id)
 
-      val response =
         repositories.users.updatePassword(request.id, "test", EmailMessage.updatePassword(request.name)).futureValue
 
-      response must be(1)
-      repositories.users.find(request.id).futureValue.value.sessionVersion must be(1)
-      repositories.users.find(other.id).futureValue.value.sessionVersion must be(0)
-    }
-
-    "be incremented by logoutEverywhere, which returns the new version" in withRepositories() { implicit repositories =>
-      val request = createUser().futureValue
-      val other = createUser().futureValue
-
-      repositories.users.logoutEverywhere(request.id).futureValue must be(1)
-      repositories.users.logoutEverywhere(request.id).futureValue must be(2)
-
-      repositories.users.find(request.id).futureValue.value.sessionVersion must be(2)
-      repositories.users.find(other.id).futureValue.value.sessionVersion must be(0)
+        repositories.sessions.list(request.id).futureValue must be(empty)
+        repositories.sessions.list(other.id).futureValue.map(_.id) must be(List(otherSession.id))
     }
   }
 
-  "logoutEverywhere" should {
-    "fail when the user doesn't exist" in withRepositories() { repositories =>
-      val ex = intercept[RuntimeException] {
-        repositories.users.logoutEverywhere(UUID.randomUUID()).futureValue
-      }
-      ex.getCause.getMessage must be("User not found")
-    }
-  }
+  private def createSession(userId: UUID)(using repositories: RepositoryComponents) =
+    repositories.sessions
+      .create(UUID.randomUUID(), userId = userId, tokenHash = RandomData.randomTokenHash())
+      .futureValue
 
   // No repository API reads background jobs back, so inspect the stored rows for the given recipient directly.
   private def sendEmailJobsOf(email: Email)(using repositories: RepositoryComponents): List[BackgroundJobData] =

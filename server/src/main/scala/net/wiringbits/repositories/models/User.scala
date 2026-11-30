@@ -10,8 +10,7 @@ case class User(
     name: Name,
     email: Email,
     createdAt: Instant,
-    verifiedOn: Option[Instant],
-    sessionVersion: Int
+    verifiedOn: Option[Instant]
 )
 
 object User {

@@ -43,7 +43,7 @@ class ApiRouter @Inject() (
   // unmanaged ActorSystem per router that was never shut down, which could stall app/actor-system
   // termination (the Coordinated Shutdown hang seen under parallel tests).
   given ActorSystem = actorSystem
-  import sessionAuthenticator.authHandler
+  import sessionAuthenticator.{authHandler, sessionHandler}
 
   private def swaggerEndpoints: List[AnyEndpoint] = List(
     HealthEndpoints.routes,

@@ -2,7 +2,17 @@ package net.wiringbits.api
 
 import net.wiringbits.api.endpoints.*
 import net.wiringbits.api.models.*
-import net.wiringbits.api.models.auth.{GetCurrentUser, Login, Logout, LogoutEverywhere}
+import net.wiringbits.api.models.auth.{
+  AuthenticatedSession,
+  ExtendSession,
+  GetCurrentUser,
+  GetSessions,
+  Login,
+  Logout,
+  LogoutEverywhere,
+  LogoutOtherSessions,
+  RevokeSession
+}
 import net.wiringbits.api.models.environmentconfig.GetEnvironmentConfig
 import net.wiringbits.api.models.categories.*
 import net.wiringbits.api.models.bankstatements.*
@@ -33,9 +43,20 @@ class ApiClient(config: ApiClient.Config)(implicit
     ex: ExecutionContext,
     sttpBackend: SttpBackend[Future, ?]
 ) {
-  private val dummyUserId = Future.successful(UUID.fromString("887a5d77-cb5d-4d9c-b4dc-539c8aae3977"))
+  private val dummyUserUuid = UUID.fromString("887a5d77-cb5d-4d9c-b4dc-539c8aae3977")
+
+  private val dummyUserId = Future.successful(dummyUserUuid)
 
   private implicit val handleDummyUserId: ServerRequest => Future[UUID] = _ => dummyUserId
+
+  private val dummySession = Future.successful(
+    AuthenticatedSession(
+      userId = dummyUserUuid,
+      sessionId = UUID.fromString("4b0f6a3e-2d1c-4f5e-9a7b-8c6d5e4f3a2b")
+    )
+  )
+
+  private implicit val handleDummySession: ServerRequest => Future[AuthenticatedSession] = _ => dummySession
 
   private def asJson[R: Reads](strBody: String) = {
     Try {
@@ -97,6 +118,18 @@ class ApiClient(config: ApiClient.Config)(implicit
 
   def currentUser: Future[GetCurrentUser.Response] =
     handleRequest(AuthEndpoints.getCurrentUser, dummyUserId)
+
+  def extendSession: Future[ExtendSession.Response] =
+    handleRequest(AuthEndpoints.extendSession, dummySession)
+
+  def sessions: Future[GetSessions.Response] =
+    handleRequest(AuthEndpoints.getSessions, dummySession)
+
+  def revokeSession(sessionId: UUID): Future[RevokeSession.Response] =
+    handleRequest(AuthEndpoints.revokeSession, (sessionId, dummySession))
+
+  def logoutOtherSessions: Future[LogoutOtherSessions.Response] =
+    handleRequest(AuthEndpoints.logoutOtherSessions, dummySession)
 
   def updateUser(request: UpdateUser.Request): Future[UpdateUser.Response] =
     handleRequest(UsersEndpoints.update, (request, dummyUserId))
@@ -483,7 +516,7 @@ class ApiClient(config: ApiClient.Config)(implicit
 
     client
       .toRequestThrowDecodeFailures(AuthEndpoints.logout, Some(ServerAPI))
-      .apply(dummyUserId)
+      .apply(dummySession)
       .cookies(savedCookies)
       .response(asStringAlways)
       .send(sttpBackend)

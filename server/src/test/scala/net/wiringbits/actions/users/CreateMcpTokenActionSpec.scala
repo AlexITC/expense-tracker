@@ -31,8 +31,7 @@ class CreateMcpTokenActionSpec extends AnyWordSpec with Matchers with ScalaFutur
     name = Name.trusted("Test"),
     email = Email.trusted("test@example.com"),
     createdAt = fixedInstant,
-    verifiedOn = Some(fixedInstant),
-    sessionVersion = 0
+    verifiedOn = Some(fixedInstant)
   )
   private val request = CreateMcpToken.Request(Password.trusted("test123..."))
 

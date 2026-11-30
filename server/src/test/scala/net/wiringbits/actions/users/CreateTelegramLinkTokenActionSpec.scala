@@ -32,8 +32,7 @@ class CreateTelegramLinkTokenActionSpec extends AnyWordSpec with Matchers with S
     name = Name.trusted("Test"),
     email = Email.trusted("test@example.com"),
     createdAt = fixedInstant,
-    verifiedOn = Some(fixedInstant),
-    sessionVersion = 0
+    verifiedOn = Some(fixedInstant)
   )
   private val request = CreateTelegramLinkToken.Request(Password.trusted("test123..."))
 
