@@ -15,8 +15,9 @@ import org.scalatest.matchers.must.Matchers.*
 import org.scalatest.wordspec.AnyWordSpec
 import slinky.core.facade.ReactElement
 
-/** RULE-TE-010 justification: the create form is laid out with one input per line and its buttons on a shared line;
-  * that structure only exists in the rendered DOM.
+/** RULE-TE-010 justification: the create form is laid out with one input per line and its buttons on a shared line, and
+  * the merchant and split category typeaheads' combobox role and label come from MUI Autocomplete render-time props;
+  * both only exist in the rendered DOM.
   */
 class ExpenseListCreateFormSpec extends AnyWordSpec with ReactTestDom {
 
@@ -75,6 +76,27 @@ class ExpenseListCreateFormSpec extends AnyWordSpec with ReactTestDom {
       container.querySelectorAll("input[type='text'], input:not([type])").length must be >= 2
       container.textContent must include("Amount")
       container.textContent must include("Date")
+    }
+
+    "render the merchant as a combobox" in {
+      openCreateForm()
+
+      val combo = container.querySelector("input[role='combobox']")
+      combo must not be null
+      val label = container.querySelector(s"label[for='${combo.id}']")
+      label must not be null
+      label.textContent must include("Merchant")
+    }
+
+    "render a split's category as a combobox after Add split" in {
+      openCreateForm()
+      act(button("Add split").click())
+
+      val labels = container
+        .querySelectorAll("input[role='combobox']")
+        .toList
+        .map(combo => Option(container.querySelector(s"label[for='${combo.id}']")).fold("")(_.textContent))
+      labels.exists(_.contains("Category")) must be(true)
     }
   }
 }

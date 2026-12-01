@@ -100,4 +100,55 @@ class ExpenseFormSplitsSpec extends AnyWordSpec {
       ExpenseFormSplits.merchantDefaultSplits(Nil, Some(UUID.randomUUID()), BigDecimal("10")) must be(Nil)
     }
   }
+
+  "createSplitsError" should {
+    val merchant = GetMerchants.Response.Merchant(
+      id = UUID.randomUUID(),
+      name = "Shop",
+      notes = None,
+      categoryId = Some(UUID.randomUUID()),
+      reviewed = true,
+      createdAt = Instant.now()
+    )
+    val msg = Some(ExpenseSplits.NotFullyAllocatedError)
+
+    "pass when the rows with a category cover the amount, whatever the category value" in {
+      val splits = List(Some("Travel") -> BigDecimal("4"), Some("Food") -> BigDecimal("6"), None -> BigDecimal("1"))
+      ExpenseFormSplits.createSplitsError(BigDecimal("10"), splits, Nil, None) must be(None)
+    }
+
+    "fail when the rows with a category leave a remainder" in {
+      val splits = List(Some("Travel") -> BigDecimal("4"), None -> BigDecimal("6"))
+      ExpenseFormSplits.createSplitsError(BigDecimal("10"), splits, List(merchant), Some(merchant.id)) must be(msg)
+    }
+
+    "fall back to the known merchant's default category when no row has a category" in {
+      val splits = List(Option.empty[String] -> BigDecimal("10"))
+      ExpenseFormSplits.createSplitsError(BigDecimal("10"), splits, List(merchant), Some(merchant.id)) must be(None)
+    }
+
+    "fail when no row has a category and the merchant is unknown" in {
+      ExpenseFormSplits.createSplitsError(
+        BigDecimal("10"),
+        List.empty[(Option[String], BigDecimal)],
+        Nil,
+        None
+      ) must be(
+        msg
+      )
+    }
+  }
+
+  "updateSplitsError" should {
+    "pass when the rows with a category cover the amount" in {
+      val splits = List(Some("Travel") -> BigDecimal("10"), None -> BigDecimal("2"))
+      ExpenseFormSplits.updateSplitsError(BigDecimal("10"), splits) must be(None)
+    }
+
+    "fail when no row has a category" in {
+      ExpenseFormSplits.updateSplitsError(BigDecimal("10"), List(Option.empty[String] -> BigDecimal("10"))) must be(
+        Some(ExpenseSplits.NotFullyAllocatedError)
+      )
+    }
+  }
 }
