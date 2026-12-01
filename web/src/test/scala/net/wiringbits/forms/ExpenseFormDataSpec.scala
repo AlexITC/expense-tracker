@@ -1,7 +1,17 @@
 package net.wiringbits.forms
 
 import net.wiringbits.api.models.expenses.GetExpenses
-import net.wiringbits.ui.forms.{ExpLocalDate, ExpLocalTime, ExpNotes, ExpOptionalId, PositiveBigDecimal}
+import net.wiringbits.common.models.MerchantName
+import net.wiringbits.ui.forms.{
+  ExistingOrNewValue,
+  ExistingSelections,
+  ExpLocalDate,
+  ExpLocalTime,
+  ExpNotes,
+  ExpOptionalId,
+  PositiveBigDecimal
+}
+import net.wiringbits.webapp.common.validators.ValidationResult
 import org.scalatest.matchers.must.Matchers.*
 import org.scalatest.wordspec.AnyWordSpec
 
@@ -28,9 +38,19 @@ class ExpenseFormDataSpec extends AnyWordSpec {
     )
   }
 
+  private def withMerchant(
+      form: ExpenseFormData,
+      result: ValidationResult[ExistingOrNewValue[MerchantName, UUID]]
+  ): ExpenseFormData =
+    form.copy(merchant = form.merchant.updated(SubscriptionFormData.asOptional(result)))
+
+  private def merchantOf(form: ExpenseFormData): Option[Option[(String, Option[UUID])]] =
+    form.submitRequest.map(_.merchant.map(m => (m.value.string, m.id)))
+
   private def expense(
       time: Option[LocalTime] = None,
       merchantId: Option[UUID] = None,
+      merchantName: Option[String] = Some("Store"),
       notes: Option[String] = None,
       splits: List[GetExpenses.Response.Split] = Nil
   ) =
@@ -40,7 +60,7 @@ class ExpenseFormDataSpec extends AnyWordSpec {
       date = LocalDate.parse("2026-02-03"),
       time = time,
       merchantId = merchantId,
-      merchantName = merchantId.map(_ => "Store"),
+      merchantName = merchantId.flatMap(_ => merchantName),
       notes = notes,
       splits = splits,
       createdAt = Instant.EPOCH
@@ -58,36 +78,38 @@ class ExpenseFormDataSpec extends AnyWordSpec {
       val merchantId = UUID.randomUUID()
       val categoryId = UUID.randomUUID()
       val form = withSplit(
-        filled.copy(
-          time = filled.time.updated(ExpLocalTime.optionalValidator("10:30")),
-          merchantId = filled.merchantId.updated(ExpOptionalId.validate(merchantId.toString)),
-          notes = filled.notes.updated(ExpNotes.optionalValidator("  a note "))
+        withMerchant(
+          filled.copy(
+            time = filled.time.updated(ExpLocalTime.optionalValidator("10:30")),
+            notes = filled.notes.updated(ExpNotes.optionalValidator("  a note "))
+          ),
+          ExistingSelections.existingMerchant("Store", merchantId)
         ),
         categoryId = categoryId.toString,
         amount = "12.50"
       )
       form.isValid must be(true)
-      form.submitRequest must be(
+      form.submitRequest.map(r => (r.amount, r.date, r.time, r.notes, r.splits)) must be(
         Some(
-          ExpenseFormData.Resolved(
-            amount = BigDecimal("12.50"),
-            date = LocalDate.parse("2026-01-15"),
-            time = Some(LocalTime.of(10, 30)),
-            merchantId = Some(merchantId),
-            notes = Some("a note"),
-            splits = List(Some(categoryId) -> BigDecimal("12.50"))
+          (
+            BigDecimal("12.50"),
+            LocalDate.parse("2026-01-15"),
+            Some(LocalTime.of(10, 30)),
+            Some("a note"),
+            List(Some(categoryId) -> BigDecimal("12.50"))
           )
         )
       )
+      merchantOf(form) must be(Some(Some("Store" -> Some(merchantId))))
     }
 
     "resolve blank optionals to None" in {
       val form = filled.copy(
         time = filled.time.updated(ExpLocalTime.optionalValidator(" ")),
-        merchantId = filled.merchantId.updated(ExpOptionalId.validate("")),
+        merchant = filled.merchant.updated(ValidationResult.Valid("", None)),
         notes = filled.notes.updated(ExpNotes.optionalValidator("   "))
       )
-      form.submitRequest.map(r => (r.time, r.merchantId, r.notes, r.splits)) must be(Some((None, None, None, Nil)))
+      form.submitRequest.map(r => (r.time, r.merchant, r.notes, r.splits)) must be(Some((None, None, None, Nil)))
     }
 
     "keep a split row with no category" in {
@@ -137,8 +159,14 @@ class ExpenseFormDataSpec extends AnyWordSpec {
       form.submitRequest must be(None)
     }
 
-    "be None for a malformed merchant id" in {
-      val form = filled.copy(merchantId = filled.merchantId.updated(ExpOptionalId.validate("not-a-uuid")))
+    "resolve a typed new merchant name with no id" in {
+      merchantOf(withMerchant(filled, ExistingSelections.newMerchant("New shop"))) must be(
+        Some(Some("New shop" -> None))
+      )
+    }
+
+    "be None for an over-limit merchant name" in {
+      val form = withMerchant(filled, ExistingSelections.newMerchant("x" * (MerchantName.MaxLength + 1)))
       form.isValid must be(false)
       form.submitRequest must be(None)
     }
@@ -203,28 +231,27 @@ class ExpenseFormDataSpec extends AnyWordSpec {
       form.amount.inputValue must be("7.25")
       form.date.inputValue must be("2026-02-03")
       form.time.inputValue must be("09:15")
-      form.merchantId.inputValue must be(merchantId.toString)
+      form.merchant.inputValue must be("Store")
+      form.merchant.name must be("expense-edit-merchant")
       form.notes.inputValue must be(" lunch ")
       form.splits.map(r => (r.category.inputValue, r.amount.inputValue)) must be(List(categoryId.toString -> "7.25"))
       form.amount.name must be("expense-edit-amount")
-      form.submitRequest must be(
-        Some(
-          ExpenseFormData.Resolved(
-            amount = e.amount,
-            date = e.date,
-            time = e.time,
-            merchantId = Some(merchantId),
-            notes = Some("lunch"),
-            splits = List(Some(categoryId) -> BigDecimal("7.25"))
-          )
-        )
+      form.submitRequest.map(r => (r.amount, r.date, r.time, r.notes, r.splits)) must be(
+        Some((e.amount, e.date, e.time, Some("lunch"), List(Some(categoryId) -> BigDecimal("7.25"))))
       )
+      merchantOf(form) must be(Some(Some("Store" -> Some(merchantId))))
+    }
+
+    "block the save when the merchant id has no name" in {
+      val form = ExpenseFormData.fromExpense(expense(merchantId = Some(UUID.randomUUID()), merchantName = None))
+      form.isValid must be(false)
+      form.submitRequest must be(None)
     }
 
     "seed blanks for missing optional values" in {
       val form = ExpenseFormData.fromExpense(expense())
-      (form.time.inputValue, form.merchantId.inputValue, form.notes.inputValue, form.splits) must be(("", "", "", Nil))
-      form.submitRequest.map(r => (r.time, r.merchantId, r.notes)) must be(Some((None, None, None)))
+      (form.time.inputValue, form.merchant.inputValue, form.notes.inputValue, form.splits) must be(("", "", "", Nil))
+      form.submitRequest.map(r => (r.time, r.merchant, r.notes)) must be(Some((None, None, None)))
     }
   }
 }

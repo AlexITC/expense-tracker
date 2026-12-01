@@ -1,15 +1,25 @@
 package net.wiringbits.forms
 
 import net.wiringbits.api.models.expenses.GetExpenses
-import net.wiringbits.ui.forms.{ExpLocalDate, ExpLocalTime, ExpNotes, ExpOptionalId, PositiveBigDecimal}
+import net.wiringbits.common.models.MerchantName
+import net.wiringbits.ui.forms.{
+  ExistingOrNewValue,
+  ExistingSelections,
+  ExpLocalDate,
+  ExpLocalTime,
+  ExpNotes,
+  ExpOptionalId,
+  PositiveBigDecimal
+}
+import net.wiringbits.webapp.common.validators.ValidationResult
 import net.wiringbits.webapp.utils.slinkyUtils.forms.{FormData, FormField}
 
 import java.time.{LocalDate, LocalTime}
 import java.util.UUID
 
-/** The create/edit form of the expenses page: a required positive amount and date, an optional time, merchant and
-  * notes, plus the category split rows. Every input is a validated field. The splits' cross-field rule (they must cover
-  * the amount) is checked by the page at submit, not here.
+/** The create/edit form of the expenses page: a required positive amount and date, an optional time, a pick-or-create
+  * merchant and notes, plus the category split rows. Every input is a validated field. The splits' cross-field rule
+  * (they must cover the amount) is checked by the page at submit, not here.
   *
   * `prefix` keeps field names (and thus DOM ids) unique, since the create and edit forms can be on screen together.
   */
@@ -18,26 +28,26 @@ case class ExpenseFormData(
     amount: FormField[PositiveBigDecimal],
     date: FormField[ExpLocalDate],
     time: FormField[Option[ExpLocalTime]],
-    merchantId: FormField[Option[UUID]],
+    merchant: FormField[Option[ExistingOrNewValue[MerchantName, UUID]]],
     notes: FormField[Option[ExpNotes]],
     splits: List[ExpenseSplitRow[Option[UUID]]]
 ) extends FormData[ExpenseFormData.Resolved] {
   override def fields: List[FormField[?]] =
-    List(amount, date, time, merchantId, notes) ++ splits.flatMap(r => List(r.category, r.amount))
+    List(amount, date, time, merchant, notes) ++ splits.flatMap(r => List(r.category, r.amount))
 
   override def submitRequest: Option[ExpenseFormData.Resolved] =
     for {
       a <- amount.valueOpt
       d <- date.valueOpt
       t <- time.valueOpt
-      m <- merchantId.valueOpt
+      m <- merchant.valueOpt
       n <- notes.valueOpt
       s <- ExpenseSplitRow.resolve(splits)
     } yield ExpenseFormData.Resolved(
       amount = a.value,
       date = d.value,
       time = t.map(_.value),
-      merchantId = m,
+      merchant = m,
       notes = n.map(_.string),
       splits = s
     )
@@ -62,17 +72,20 @@ object ExpenseFormData {
       amount: BigDecimal,
       date: LocalDate,
       time: Option[LocalTime],
-      merchantId: Option[UUID],
+      merchant: Option[ExistingOrNewValue[MerchantName, UUID]],
       notes: Option[String],
       splits: List[(Option[UUID], BigDecimal)]
   )
+
+  private val blankMerchant: ValidationResult[Option[ExistingOrNewValue[MerchantName, UUID]]] =
+    ValidationResult.Valid("", None)
 
   private def build(
       prefix: String,
       amount: Option[String],
       date: Option[String],
       time: String,
-      merchantId: String,
+      merchant: ValidationResult[Option[ExistingOrNewValue[MerchantName, UUID]]],
       notes: String,
       splits: List[(String, String)]
   ): ExpenseFormData =
@@ -96,11 +109,11 @@ object ExpenseFormData {
         required = false,
         value = Some(ExpLocalTime.optionalValidator(time))
       ),
-      merchantId = new FormField(
+      merchant = new FormField(
         label = "Merchant (optional)",
         name = s"$prefix-merchant",
         required = false,
-        value = Some(ExpOptionalId.validate(merchantId))
+        value = Some(merchant)
       ),
       notes = new FormField(
         label = "Notes (optional)",
@@ -114,15 +127,26 @@ object ExpenseFormData {
     )
 
   val initial: ExpenseFormData =
-    build(prefix = "expense-create", amount = None, date = None, time = "", merchantId = "", notes = "", splits = Nil)
+    build(
+      prefix = "expense-create",
+      amount = None,
+      date = None,
+      time = "",
+      merchant = blankMerchant,
+      notes = "",
+      splits = Nil
+    )
 
+  // A merchant id without a name seeds an invalid field, so the save is blocked instead of dropping the merchant.
   def fromExpense(e: GetExpenses.Response.Expense): ExpenseFormData =
     build(
       prefix = "expense-edit",
       amount = Some(e.amount.toString),
       date = Some(e.date.toString),
       time = e.time.fold("")(_.toString),
-      merchantId = e.merchantId.fold("")(_.toString),
+      merchant = e.merchantId.fold(blankMerchant)(id =>
+        SubscriptionFormData.asOptional(ExistingSelections.existingMerchant(e.merchantName.getOrElse(""), id))
+      ),
       notes = e.notes.getOrElse(""),
       splits = e.splits.map(s => (s.categoryId.toString, s.amount.toString))
     )

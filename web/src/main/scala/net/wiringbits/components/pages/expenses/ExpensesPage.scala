@@ -1,9 +1,11 @@
 package net.wiringbits.components.pages.expenses
-import net.wiringbits.components.pages.ExpenseFormSplits
+import net.wiringbits.components.pages.{ExpenseFormSplits, MerchantResolver}
+import net.wiringbits.components.pages.receipts.ReceiptsLogic
 
 import com.olvind.mui.csstype.mod.Property.FlexDirection
 import com.olvind.mui.muiMaterial.components as mui
 import net.wiringbits.AppContext
+import net.wiringbits.api.ApiClient
 import net.wiringbits.components.widgets.Loader
 import net.wiringbits.forms.{ExpenseFormData, ExpenseSplitRow}
 import net.wiringbits.core.SafeHooks
@@ -11,15 +13,24 @@ import net.wiringbits.api.models.categories.GetCategories
 import net.wiringbits.api.models.expenses.{CreateExpense, GetExpenses, MergeDetailsSource, MergeExpenses, UpdateExpense}
 import net.wiringbits.api.models.merchants.GetMerchants
 import net.wiringbits.api.models.receipts.GetReceipts
+import net.wiringbits.common.models.MerchantName
 import net.wiringbits.models.User
 import net.wiringbits.ui.components.inputs.{
   AmountInput,
   DateInput,
   OptionalIdSelectInput,
+  OptionalMerchantAutocompleteInput,
   OptionalNotesInput,
   OptionalTimeInput
 }
-import net.wiringbits.ui.forms.{ExpLocalDate, ExpLocalTime, ExpNotes, PositiveBigDecimal, SubmitHooks}
+import net.wiringbits.ui.forms.{
+  ExistingOrNewValue,
+  ExpLocalDate,
+  ExpLocalTime,
+  ExpNotes,
+  PositiveBigDecimal,
+  SubmitHooks
+}
 import net.wiringbits.utils.ExpenseDuplicateDetector
 import net.wiringbits.utils.ExpenseDuplicateDetector.{Candidate, Shape}
 import net.wiringbits.webapp.utils.slinkyUtils.Utils.CSSPropertiesUtils
@@ -266,6 +277,51 @@ object ExpenseList {
     ExpenseFormSplits.splitsError(amount, splits.map(_.amount)).toLeft(splits)
   }
 
+  // Picks, matches by name or creates the merchant; a new one takes the first split category as its default and is
+  // reported through onCreated before the expense is sent, so a retry after a failed send reuses it.
+  private[expenses] def resolveMerchant(
+      client: ApiClient,
+      merchants: List[GetMerchants.Response.Merchant],
+      r: ExpenseFormData.Resolved,
+      onCreated: GetMerchants.Response.Merchant => Unit
+  )(implicit ec: ExecutionContext): Future[Option[UUID]] =
+    MerchantResolver
+      .findOrCreateMerchantOpt(
+        client,
+        merchants,
+        r.merchant,
+        categoryId = r.splits.collectFirst { case (Some(categoryId), _) => categoryId }
+      )
+      .map { result =>
+        result.flatMap(_._2).foreach(onCreated)
+        result.map(_._1)
+      }
+
+  private[expenses] def sendCreate(
+      client: ApiClient,
+      merchants: List[GetMerchants.Response.Merchant],
+      r: ExpenseFormData.Resolved,
+      splits: List[CreateExpense.Split],
+      onCreated: GetMerchants.Response.Merchant => Unit
+  )(implicit ec: ExecutionContext): Future[Unit] =
+    resolveMerchant(client, merchants, r, onCreated).flatMap { merchantId =>
+      client.createExpense(CreateExpense.Request(r.amount, r.date, r.time, merchantId, r.notes, splits)).map(_ => ())
+    }
+
+  private[expenses] def sendUpdate(
+      client: ApiClient,
+      merchants: List[GetMerchants.Response.Merchant],
+      expenseId: UUID,
+      r: ExpenseFormData.Resolved,
+      splits: List[UpdateExpense.Split],
+      onCreated: GetMerchants.Response.Merchant => Unit
+  )(implicit ec: ExecutionContext): Future[Unit] =
+    resolveMerchant(client, merchants, r, onCreated).flatMap { merchantId =>
+      client
+        .updateExpense(expenseId, UpdateExpense.Request(r.amount, r.date, r.time, merchantId, r.notes, splits))
+        .map(_ => ())
+    }
+
   def isFilterActive(dateFilter: String, filterText: String): Boolean =
     dateFilter != DateFilter.Month || filterText.trim.nonEmpty
 
@@ -297,6 +353,8 @@ object ExpenseList {
     val history = useHistory()
 
     val (createFormData, setCreateFormData) = Hooks.useState(ExpenseFormData.initial)
+    // Merchants created by a submit join this list, so a retry or a later form reuses them by name.
+    val (merchants, setMerchants) = Hooks.useState(props.merchants.data)
     val createSubmit = SubmitHooks.useSubmit()
 
     val (error, setError) = Hooks.useState("")
@@ -357,13 +415,10 @@ object ExpenseList {
       save(
         createFormData,
         createSubmit,
-        r => ExpenseFormSplits.createSplits(r.amount, r.splits, props.merchants.data, r.merchantId),
-        (r, splits) =>
-          props.ctx.api.client
-            .createExpense(
-              CreateExpense.Request(r.amount, r.date, r.time, r.merchantId, r.notes, splits)
-            )
-            .map(_ => ())
+        r =>
+          ExpenseFormSplits
+            .createSplits(r.amount, r.splits, merchants, ReceiptsLogic.knownMerchantId(r.merchant, merchants)),
+        (r, splits) => sendCreate(props.ctx.api.client, merchants, r, splits, m => setMerchants(_ :+ m))
       ) { () =>
         createSubmit.reset()
         setCreateFormData(ExpenseFormData.initial)
@@ -416,13 +471,7 @@ object ExpenseList {
         formData,
         editSubmit,
         r => updateSplits(r.amount, r.splits),
-        (r, splits) =>
-          props.ctx.api.client
-            .updateExpense(
-              expenseId,
-              UpdateExpense.Request(r.amount, r.date, r.time, r.merchantId, r.notes, splits)
-            )
-            .map(_ => ())
+        (r, splits) => sendUpdate(props.ctx.api.client, merchants, expenseId, r, splits, m => setMerchants(_ :+ m))
       ) { () =>
         editSubmit.reset()
         setEditing(None)
@@ -494,13 +543,14 @@ object ExpenseList {
             )
           )
         ),
-        mui.Box.sx(new CSSPropertiesUtils { if (stacked) this.width = "100%" else minWidth = "160px" })(
-          OptionalIdSelectInput.component(
-            OptionalIdSelectInput.Props(
-              field = formData.merchantId,
-              options = props.merchants.data.map(m => m.id.toString -> m.name),
-              onChange = (value: ValidationResult[Option[UUID]]) =>
-                update(cur => cur.copy(merchantId = cur.merchantId.updated(value))),
+        mui.Box.sx(new CSSPropertiesUtils { if (stacked) this.width = "100%" else minWidth = "200px" })(
+          OptionalMerchantAutocompleteInput.component(
+            OptionalMerchantAutocompleteInput.Props(
+              field = formData.merchant,
+              options = merchants,
+              label = formData.merchant.label,
+              onChange = (value: ValidationResult[Option[ExistingOrNewValue[MerchantName, UUID]]]) =>
+                update(cur => cur.copy(merchant = cur.merchant.updated(value))),
               disabled = disabled
             )
           )
