@@ -1,27 +1,26 @@
 package net.wiringbits.forms
 
-import net.wiringbits.ui.forms.{ExpOptionalId, PositiveBigDecimal}
+import net.wiringbits.ui.forms.PositiveBigDecimal
+import net.wiringbits.webapp.common.validators.ValidationResult
 import net.wiringbits.webapp.utils.slinkyUtils.forms.FormField
 
-import java.util.UUID
-
-/** One category split row of an expense form: an optional category select and a required positive amount. `key` is a
+/** One category split row of an expense form: a category field of type `C` and a required positive amount. `key` is a
   * stable row identity (not edited by the user) used for unique field names and the React key, so removing a row
   * doesn't shift the others' identities.
   */
-case class ExpenseSplitRow(
+case class ExpenseSplitRow[C](
     key: Int,
-    category: FormField[Option[UUID]],
+    category: FormField[C],
     amount: FormField[PositiveBigDecimal]
 )
 
 object ExpenseSplitRow {
-  private def categoryField(prefix: String, key: Int, value: Option[String]): FormField[Option[UUID]] =
+  private def categoryField[C](prefix: String, key: Int, seed: ValidationResult[C]): FormField[C] =
     new FormField(
       label = "Category",
       name = s"$prefix-split-$key-category",
       required = false,
-      value = Some(ExpOptionalId.validate(value.getOrElse("")))
+      value = Some(seed)
     )
 
   private def amountField(prefix: String, key: Int, value: Option[String]): FormField[PositiveBigDecimal] =
@@ -32,25 +31,25 @@ object ExpenseSplitRow {
       value = value.map(PositiveBigDecimal.validate)
     )
 
-  def blank(prefix: String, key: Int): ExpenseSplitRow =
+  def blank[C](prefix: String, key: Int, categorySeed: ValidationResult[C]): ExpenseSplitRow[C] =
     ExpenseSplitRow(
       key = key,
-      category = categoryField(prefix = prefix, key = key, value = None),
+      category = categoryField(prefix = prefix, key = key, seed = categorySeed),
       amount = amountField(prefix = prefix, key = key, value = None)
     )
 
-  def seeded(prefix: String, key: Int, categoryId: String, amount: String): ExpenseSplitRow =
+  def seeded[C](prefix: String, key: Int, categorySeed: ValidationResult[C], amount: String): ExpenseSplitRow[C] =
     ExpenseSplitRow(
       key = key,
-      category = categoryField(prefix = prefix, key = key, value = Some(categoryId)),
+      category = categoryField(prefix = prefix, key = key, seed = categorySeed),
       amount = amountField(prefix = prefix, key = key, value = Some(amount))
     )
 
-  def nextKey(rows: List[ExpenseSplitRow]): Int = rows.map(_.key).maxOption.fold(0)(_ + 1)
+  def nextKey[C](rows: List[ExpenseSplitRow[C]]): Int = rows.map(_.key).maxOption.fold(0)(_ + 1)
 
   /** The rows' (category, amount) pairs, or None while any row is invalid or untouched. */
-  def resolve(rows: List[ExpenseSplitRow]): Option[List[(Option[UUID], BigDecimal)]] =
-    rows.foldRight(Option(List.empty[(Option[UUID], BigDecimal)])) { (row, acc) =>
+  def resolve[C](rows: List[ExpenseSplitRow[C]]): Option[List[(C, BigDecimal)]] =
+    rows.foldRight(Option(List.empty[(C, BigDecimal)])) { (row, acc) =>
       for {
         rest <- acc
         c <- row.category.valueOpt
@@ -58,8 +57,12 @@ object ExpenseSplitRow {
       } yield (c, a.value) :: rest
     }
 
-  def remove(rows: List[ExpenseSplitRow], key: Int): List[ExpenseSplitRow] = rows.filterNot(_.key == key)
+  def remove[C](rows: List[ExpenseSplitRow[C]], key: Int): List[ExpenseSplitRow[C]] = rows.filterNot(_.key == key)
 
-  def update(rows: List[ExpenseSplitRow], key: Int, f: ExpenseSplitRow => ExpenseSplitRow): List[ExpenseSplitRow] =
+  def update[C](
+      rows: List[ExpenseSplitRow[C]],
+      key: Int,
+      f: ExpenseSplitRow[C] => ExpenseSplitRow[C]
+  ): List[ExpenseSplitRow[C]] =
     rows.map(r => if (r.key == key) f(r) else r)
 }

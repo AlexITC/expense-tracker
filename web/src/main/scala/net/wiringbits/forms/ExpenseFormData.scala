@@ -20,7 +20,7 @@ case class ExpenseFormData(
     time: FormField[Option[ExpLocalTime]],
     merchantId: FormField[Option[UUID]],
     notes: FormField[Option[ExpNotes]],
-    splits: List[ExpenseSplitRow]
+    splits: List[ExpenseSplitRow[Option[UUID]]]
 ) extends FormData[ExpenseFormData.Resolved] {
   override def fields: List[FormField[?]] =
     List(amount, date, time, merchantId, notes) ++ splits.flatMap(r => List(r.category, r.amount))
@@ -43,11 +43,17 @@ case class ExpenseFormData(
     )
 
   def addSplit: ExpenseFormData =
-    copy(splits = splits :+ ExpenseSplitRow.blank(prefix = prefix, key = ExpenseSplitRow.nextKey(splits)))
+    copy(splits =
+      splits :+ ExpenseSplitRow.blank(
+        prefix = prefix,
+        key = ExpenseSplitRow.nextKey(splits),
+        categorySeed = ExpOptionalId.validate("")
+      )
+    )
 
   def removeSplit(key: Int): ExpenseFormData = copy(splits = ExpenseSplitRow.remove(splits, key))
 
-  def updateSplit(key: Int, f: ExpenseSplitRow => ExpenseSplitRow): ExpenseFormData =
+  def updateSplit(key: Int, f: ExpenseSplitRow[Option[UUID]] => ExpenseSplitRow[Option[UUID]]): ExpenseFormData =
     copy(splits = ExpenseSplitRow.update(splits, key, f))
 }
 
@@ -103,7 +109,7 @@ object ExpenseFormData {
         value = Some(ExpNotes.optionalValidator(notes))
       ),
       splits = splits.zipWithIndex.map { case ((catId, amt), i) =>
-        ExpenseSplitRow.seeded(prefix = prefix, key = i, categoryId = catId, amount = amt)
+        ExpenseSplitRow.seeded(prefix = prefix, key = i, categorySeed = ExpOptionalId.validate(catId), amount = amt)
       }
     )
 

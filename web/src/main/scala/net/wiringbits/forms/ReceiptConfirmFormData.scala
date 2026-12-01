@@ -11,6 +11,7 @@ import net.wiringbits.ui.forms.{
   ExistingSelections,
   ExpLocalDate,
   ExpLocalTime,
+  ExpOptionalId,
   ExpNotes,
   PositiveBigDecimal
 }
@@ -31,7 +32,7 @@ case class ReceiptConfirmFormData(
     time: FormField[Option[ExpLocalTime]],
     merchant: FormField[Option[ExistingOrNewValue[MerchantName, UUID]]],
     notes: FormField[Option[ExpNotes]],
-    splits: List[ExpenseSplitRow],
+    splits: List[ExpenseSplitRow[Option[UUID]]],
     rowId: Option[UUID]
 ) extends FormData[ReceiptConfirmFormData.Resolved] {
   override def fields: List[FormField[?]] =
@@ -57,12 +58,16 @@ case class ReceiptConfirmFormData(
 
   def addSplit: ReceiptConfirmFormData =
     copy(splits =
-      splits :+ ExpenseSplitRow.blank(prefix = ReceiptConfirmFormData.Prefix, key = ExpenseSplitRow.nextKey(splits))
+      splits :+ ExpenseSplitRow.blank(
+        prefix = ReceiptConfirmFormData.Prefix,
+        key = ExpenseSplitRow.nextKey(splits),
+        categorySeed = ExpOptionalId.validate("")
+      )
     )
 
   def removeSplit(key: Int): ReceiptConfirmFormData = copy(splits = ExpenseSplitRow.remove(splits, key))
 
-  def updateSplit(key: Int, f: ExpenseSplitRow => ExpenseSplitRow): ReceiptConfirmFormData =
+  def updateSplit(key: Int, f: ExpenseSplitRow[Option[UUID]] => ExpenseSplitRow[Option[UUID]]): ReceiptConfirmFormData =
     copy(splits = ExpenseSplitRow.update(splits, key, f))
 
   /** Attaches the id of a merchant created by a submit, so a retry after a later failure reuses it. */
@@ -113,7 +118,10 @@ object ReceiptConfirmFormData {
     val splits = resolved
       .flatMap(_.categoryId)
       .flatMap(cid => categories.find(_.id == cid))
-      .map(c => ExpenseSplitRow.seeded(prefix = Prefix, key = 0, categoryId = c.id.toString, amount = amount))
+      .map(c =>
+        ExpenseSplitRow
+          .seeded(prefix = Prefix, key = 0, categorySeed = ExpOptionalId.validate(c.id.toString), amount = amount)
+      )
       .toList
     ReceiptConfirmFormData(
       amount = new FormField(

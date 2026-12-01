@@ -605,7 +605,7 @@ object ReceiptList {
       total - used
     }
 
-    def splitRow(row: ExpenseSplitRow, disabled: Boolean): ReactElement =
+    def splitRow(row: ExpenseSplitRow[Option[UUID]], disabled: Boolean): ReactElement =
       mui.ListItem
         .normal()(
           Container(

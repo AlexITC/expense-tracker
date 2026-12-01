@@ -518,7 +518,7 @@ object ExpenseList {
       )
     }
 
-    def splitRow(row: ExpenseSplitRow, disabled: Boolean, update: Update): ReactElement =
+    def splitRow(row: ExpenseSplitRow[Option[UUID]], disabled: Boolean, update: Update): ReactElement =
       mui.ListItem
         .normal()(
           Container(
