@@ -1,5 +1,6 @@
 package net.wiringbits
 
+import net.wiringbits.components.SessionKeepAlive
 import net.wiringbits.components.pages.{
   AboutPage,
   CategoriesPage,
@@ -35,7 +36,7 @@ import net.wiringbits.core.ReactiveHooks
 import net.wiringbits.models.{AuthState, User}
 import net.wiringbits.webapp.utils.slinkyUtils.components.core.widgets.Scaffold
 import net.wiringbits.webapp.utils.slinkyUtils.facades.reactrouterdom.{Redirect, Route, Switch}
-import slinky.core.facade.ReactElement
+import slinky.core.facade.{Fragment, ReactElement}
 import slinky.core.{FunctionalComponent, KeyAddingStage}
 
 import scala.concurrent.ExecutionContext
@@ -134,30 +135,33 @@ object AppRouter {
 
       case AuthState.Authenticated(user) =>
         val homeRedirect = Route(path = "/", exact = true)(render = Redirect("/expenses"))
-        Switch(
-          homeRedirect,
-          me(user),
-          dashboard(user),
-          categories(user),
-          merchants(user),
-          merchantReview(user),
-          importRules(user),
-          expenses(user),
-          refunds(user),
-          receipts(user),
-          bulkExpenseCreation(user),
-          bulkMerchantSetup(user),
-          bankStatementAutoReconcile(user),
-          bankStatementReview(user),
-          bankStatementDraftReview(user),
-          bankStatements(user),
-          savings(user),
-          subscriptions(user),
-          reports(user),
-          charts(user),
-          about,
-          signOut,
-          catchAllRoute
+        Fragment(
+          SessionKeepAlive(props.ctx),
+          Switch(
+            homeRedirect,
+            me(user),
+            dashboard(user),
+            categories(user),
+            merchants(user),
+            merchantReview(user),
+            importRules(user),
+            expenses(user),
+            refunds(user),
+            receipts(user),
+            bulkExpenseCreation(user),
+            bulkMerchantSetup(user),
+            bankStatementAutoReconcile(user),
+            bankStatementReview(user),
+            bankStatementDraftReview(user),
+            bankStatements(user),
+            savings(user),
+            subscriptions(user),
+            reports(user),
+            charts(user),
+            about,
+            signOut,
+            catchAllRoute
+          )
         )
     }
   }

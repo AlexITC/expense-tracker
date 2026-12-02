@@ -5,7 +5,7 @@ import net.wiringbits.AppContext
 import net.wiringbits.api.models.environmentconfig.GetEnvironmentConfig
 import net.wiringbits.api.models.users.{CreateMcpToken, CreateTelegramLinkToken}
 import net.wiringbits.common.models.{McpApiToken, Password, TelegramLinkToken}
-import net.wiringbits.components.widgets.{EditPasswordForm, PasswordConfirmDialog, UserInfo}
+import net.wiringbits.components.widgets.{ActiveSessions, EditPasswordForm, PasswordConfirmDialog, UserInfo}
 import net.wiringbits.core.{I18nHooks, SafeHooks}
 import net.wiringbits.models.UserMenuOption.{EditPassword, EditSummary}
 import net.wiringbits.models.{User, UserMenuOption}
@@ -252,7 +252,8 @@ object UserEditPage {
       child = mui.Card()(
         mui.CardContent()(
           mui.Box.sx(new CSSPropertiesUtils { display = "flex"; flexDirection = "column"; gap = "12px" })(
-            mui.Typography("Sessions").variant("h6"),
+            mui.Typography("Devices").variant("h6"),
+            ActiveSessions(props.ctx),
             mui
               .Typography("Sign out of every device and browser where you are logged in, including this one.")
               .variant("body2"),
