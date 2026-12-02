@@ -95,8 +95,7 @@ package object daos {
       "name",
       "email",
       "created_at",
-      "verified_on",
-      "session_version"
+      "verified_on"
     )
   }
 
@@ -318,6 +317,9 @@ package object daos {
 
   val mcpTokenParser: RowParser[McpToken] =
     Macro.parser[McpToken]("id", "user_id", "token_hash", "created_at", "last_used_at")
+
+  val sessionParser: RowParser[Session] =
+    Macro.parser[Session]("id", "user_id", "token_hash", "started_at", "expires_on", "last_seen_at")
 
   val telegramReceiptParser: RowParser[TelegramReceipt] =
     Macro.parser[TelegramReceipt](

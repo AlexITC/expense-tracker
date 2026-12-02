@@ -54,8 +54,7 @@ class CreateUserAction @Inject() (
           name = request.name,
           email = request.email,
           createdAt = clock.instant(),
-          verifiedOn = None,
-          sessionVersion = 0
+          verifiedOn = None
         ),
         token
       )

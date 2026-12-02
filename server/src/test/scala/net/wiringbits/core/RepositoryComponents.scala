@@ -24,5 +24,6 @@ case class RepositoryComponents(
     telegram: TelegramRepository,
     telegramReceipt: TelegramReceiptRepository,
     mcp: McpRepository,
-    rateLimitWindows: RateLimitWindowRepository
+    rateLimitWindows: RateLimitWindowRepository,
+    sessions: SessionsRepository
 )

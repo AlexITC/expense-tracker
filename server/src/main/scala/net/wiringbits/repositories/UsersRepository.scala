@@ -5,7 +5,7 @@ import net.wiringbits.common.models.{Email, Name}
 import net.wiringbits.config.UserTokensConfig
 import net.wiringbits.executors.DatabaseExecutionContext
 import net.wiringbits.models.jobs.{BackgroundJobPayload, BackgroundJobStatus, BackgroundJobType}
-import net.wiringbits.repositories.daos.{BackgroundJobDAO, UserTokensDAO, UsersDAO}
+import net.wiringbits.repositories.daos.{BackgroundJobDAO, SessionsDAO, UserTokensDAO, UsersDAO}
 import net.wiringbits.repositories.models.*
 import net.wiringbits.util.EmailMessage
 import play.api.db.Database
@@ -73,18 +73,13 @@ class UsersRepository @Inject() (
     }
   }
 
-  def updatePassword(userId: UUID, password: String, emailMessage: EmailMessage): Future[Int] = Future {
+  // every session of the user is revoked together with the password change
+  def updatePassword(userId: UUID, password: String, emailMessage: EmailMessage): Future[Unit] = Future {
     database.withTransaction { implicit conn =>
       UsersDAO.resetPassword(userId, password)
       UserTokensDAO.deleteAll(userId)
+      SessionsDAO.deleteAll(userId)
       sendEmailLater(userId, emailMessage)
-      UsersDAO.bumpSessionVersion(userId)
-    }
-  }
-
-  def logoutEverywhere(userId: UUID): Future[Int] = Future {
-    database.withTransaction { implicit conn =>
-      UsersDAO.bumpSessionVersion(userId)
     }
   }
 
@@ -100,7 +95,7 @@ class UsersRepository @Inject() (
     database.withTransaction { implicit conn =>
       UsersDAO.resetPassword(userId, password)
       UserTokensDAO.deleteAll(userId)
-      val _ = UsersDAO.bumpSessionVersion(userId)
+      SessionsDAO.deleteAll(userId)
       sendEmailLater(userId, emailMessage)
     }
   }

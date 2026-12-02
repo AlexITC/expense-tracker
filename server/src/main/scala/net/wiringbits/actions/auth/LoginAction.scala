@@ -3,8 +3,8 @@ package net.wiringbits.actions.auth
 import io.scalaland.chimney.dsl.transformInto
 import net.wiringbits.api.models.auth.Login
 import net.wiringbits.apis.ReCaptchaApi
-import net.wiringbits.models.UserSession
 import net.wiringbits.repositories.UsersRepository
+import net.wiringbits.services.SessionService
 import net.wiringbits.util.PasswordHasher
 import net.wiringbits.validations.{ValidateCaptcha, ValidatePasswordMatches, ValidateVerifiedUser}
 
@@ -14,12 +14,13 @@ import scala.concurrent.{ExecutionContext, Future}
 class LoginAction @Inject() (
     captchaApi: ReCaptchaApi,
     usersRepository: UsersRepository,
-    passwordHasher: PasswordHasher
+    passwordHasher: PasswordHasher,
+    sessionService: SessionService
 )(implicit
     ec: ExecutionContext
 ) {
-  // returns the user details plus the session to store in the cookie
-  def apply(request: Login.Request): Future[(Login.Response, UserSession)] = {
+  // returns the user details plus the session token to store in the cookie
+  def apply(request: Login.Request): Future[(Login.Response, String)] = {
     for {
       _ <- ValidateCaptcha(captchaApi, request.captcha)
       // the user is verified
@@ -31,6 +32,7 @@ class LoginAction @Inject() (
         usersRepository.findHashedPassword(user.id)
       )
       user = ValidatePasswordMatches(maybe, hashedPassword, request.password, passwordHasher)
-    } yield (user.transformInto[Login.Response], UserSession(user.id, user.sessionVersion))
+      token <- sessionService.start(user.id)
+    } yield (user.transformInto[Login.Response], token)
   }
 }

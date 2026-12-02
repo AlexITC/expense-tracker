@@ -1,6 +1,6 @@
 import net.wiringbits.actions.auth.ValidateSessionAction
 import net.wiringbits.api.models.{ErrorResponse, errorResponseFormat}
-import net.wiringbits.models.UserSession
+import net.wiringbits.api.models.auth.AuthenticatedSession
 import org.slf4j.LoggerFactory
 import play.api.mvc.request.DefaultRequestFactory
 import play.api.mvc.{CookieHeaderEncoding, RequestHeader, Session}
@@ -9,7 +9,6 @@ import sttp.tapir.model.ServerRequest
 import java.util.UUID
 import javax.inject.Inject
 import scala.concurrent.{ExecutionContext, Future}
-import scala.util.Try
 import scala.util.control.NonFatal
 
 package object controllers {
@@ -19,10 +18,9 @@ package object controllers {
       requestFactory: DefaultRequestFactory,
       cookieHeaderEncoding: CookieHeaderEncoding
   )(implicit ec: ExecutionContext) {
-    def setSession(userSession: UserSession): Future[String] = Future {
-      val session = Session(
-        Map("id" -> userSession.userId.toString, "sessionVersion" -> userSession.version.toString)
-      )
+    // the cookie carries only the raw session token, the server keeps its hash in the sessions table
+    def setSession(token: String): Future[String] = Future {
+      val session = Session(Map("sid" -> token))
       val playCookie = requestFactory.sessionBaker.encodeAsCookie(session)
       cookieHeaderEncoding.encodeSetCookieHeader(List(playCookie))
     }
@@ -36,33 +34,37 @@ package object controllers {
   class SessionAuthenticator @Inject() (validateSessionAction: ValidateSessionAction)(implicit ec: ExecutionContext) {
 
     // This is the way to access the play request from tapir, we need it to extract the play session
-    // UUID has to be future, because we want to handle the exception in the controllers
+    // the result has to be a Future, because we want to handle the exception in the controllers
     // tapir exposes the underlying request as Any, so reaching the Play RequestHeader needs a cast.
     @SuppressWarnings(Array("org.wartremover.warts.AsInstanceOf"))
-    implicit val authHandler: ServerRequest => Future[UUID] = serverRequest =>
+    implicit val sessionHandler: ServerRequest => Future[AuthenticatedSession] = serverRequest =>
       val session = serverRequest.underlying
         .asInstanceOf[RequestHeader]
         .session
 
-      // cookies without a sessionVersion (e.g. issued before session versioning existed) are rejected
-      def userSessionFromCookie = Future {
-        val maybe = for {
-          userId <- session.get("id").flatMap(str => Try(UUID.fromString(str)).toOption)
-          version <- session.get("sessionVersion").flatMap(_.toIntOption)
-        } yield UserSession(userId, version)
-        maybe.getOrElse(throw new RuntimeException("Invalid or missing authentication"))
+      // a cookie without a sid carries no session and is rejected
+      def tokenFromCookie = Future {
+        session.get("sid").getOrElse(throw new RuntimeException("Invalid or missing authentication"))
       }
 
-      userSessionFromCookie
+      tokenFromCookie
         .flatMap(validateSessionAction.apply)
         .recover { case NonFatal(_) =>
           throw new RuntimeException("Unauthorized: Invalid or missing authentication")
         }
+
+    implicit val authHandler: ServerRequest => Future[UUID] = serverRequest =>
+      sessionHandler(serverRequest).map(_.userId)
   }
 
-  // Tapir endpoints take the authentication handler implicitly, controllers only declare the authenticator.
+  // Tapir endpoints take the authentication handlers implicitly, controllers only declare the authenticator.
   implicit def authHandler(implicit authenticator: SessionAuthenticator): ServerRequest => Future[UUID] =
     authenticator.authHandler
+
+  implicit def sessionHandler(implicit
+      authenticator: SessionAuthenticator
+  ): ServerRequest => Future[AuthenticatedSession] =
+    authenticator.sessionHandler
 
   def handleRequest[R](
       block: Future[Right[ErrorResponse, R]]
