@@ -1,9 +1,11 @@
 package net.wiringbits.components.pages.expenses
-import net.wiringbits.components.pages.ExpenseFormSplits
+import net.wiringbits.components.pages.{CategoryResolver, ExpenseFormSplits, MerchantResolver}
+import net.wiringbits.components.pages.receipts.ReceiptsLogic
 
 import com.olvind.mui.csstype.mod.Property.FlexDirection
 import com.olvind.mui.muiMaterial.components as mui
 import net.wiringbits.AppContext
+import net.wiringbits.api.ApiClient
 import net.wiringbits.components.widgets.Loader
 import net.wiringbits.forms.{ExpenseFormData, ExpenseSplitRow}
 import net.wiringbits.core.SafeHooks
@@ -11,15 +13,24 @@ import net.wiringbits.api.models.categories.GetCategories
 import net.wiringbits.api.models.expenses.{CreateExpense, GetExpenses, MergeDetailsSource, MergeExpenses, UpdateExpense}
 import net.wiringbits.api.models.merchants.GetMerchants
 import net.wiringbits.api.models.receipts.GetReceipts
+import net.wiringbits.common.models.{CategoryName, MerchantName}
 import net.wiringbits.models.User
 import net.wiringbits.ui.components.inputs.{
   AmountInput,
   DateInput,
-  OptionalIdSelectInput,
+  OptionalCategoryAutocompleteInput,
+  OptionalMerchantAutocompleteInput,
   OptionalNotesInput,
   OptionalTimeInput
 }
-import net.wiringbits.ui.forms.{ExpLocalDate, ExpLocalTime, ExpNotes, PositiveBigDecimal, SubmitHooks}
+import net.wiringbits.ui.forms.{
+  ExistingOrNewValue,
+  ExpLocalDate,
+  ExpLocalTime,
+  ExpNotes,
+  PositiveBigDecimal,
+  SubmitHooks
+}
 import net.wiringbits.utils.ExpenseDuplicateDetector
 import net.wiringbits.utils.ExpenseDuplicateDetector.{Candidate, Shape}
 import net.wiringbits.webapp.utils.slinkyUtils.Utils.CSSPropertiesUtils
@@ -255,7 +266,7 @@ object ExpenseList {
 
   /** Rows with no category are dropped; the coverage rule then catches the mismatch. */
   def toUpdateSplits(splits: List[(Option[UUID], BigDecimal)]): List[UpdateExpense.Split] =
-    splits.collect { case (Some(catId), amt) => UpdateExpense.Split(catId, amt) }
+    ExpenseFormSplits.withCategory(splits).map { case (catId, amt) => UpdateExpense.Split(catId, amt) }
 
   /** The splits the edit form sends. Fails when they don't cover the amount exactly. */
   def updateSplits(
@@ -265,6 +276,82 @@ object ExpenseList {
     val splits = toUpdateSplits(formSplits)
     ExpenseFormSplits.splitsError(amount, splits.map(_.amount)).toLeft(splits)
   }
+
+  // Picks, matches by name or creates the merchant; a new one takes the first split category as its default and is
+  // reported through onCreated before the expense is sent, so a retry after a failed send reuses it.
+  private[expenses] def resolveMerchant(
+      client: ApiClient,
+      merchants: List[GetMerchants.Response.Merchant],
+      merchant: Option[ExistingOrNewValue[MerchantName, UUID]],
+      splits: List[(Option[UUID], BigDecimal)],
+      onCreated: GetMerchants.Response.Merchant => Unit
+  )(implicit ec: ExecutionContext): Future[Option[UUID]] =
+    MerchantResolver
+      .findOrCreateMerchantOpt(
+        client,
+        merchants,
+        merchant,
+        categoryId = splits.collectFirst { case (Some(categoryId), _) => categoryId }
+      )
+      .map { result =>
+        result.flatMap(_._2).foreach(onCreated)
+        result.map(_._1)
+      }
+
+  // Resolves the split categories, then the merchant, then sends. Created categories and merchants are reported
+  // before the expense is sent, so a retry after a failed send reuses them.
+  private def resolveAndSend(
+      client: ApiClient,
+      merchants: List[GetMerchants.Response.Merchant],
+      categories: List[GetCategories.Response.Category],
+      r: ExpenseFormData.Resolved,
+      onMerchantCreated: GetMerchants.Response.Merchant => Unit,
+      onCategoryCreated: GetCategories.Response.Category => Unit
+  )(
+      send: (List[(Option[UUID], BigDecimal)], Option[UUID]) => Future[Unit]
+  )(implicit ec: ExecutionContext): Future[Unit] =
+    for {
+      idSplits <- CategoryResolver.resolveSplitCategories(client, categories, r.splits, onCategoryCreated)
+      merchantId <- resolveMerchant(client, merchants, r.merchant, idSplits, onMerchantCreated)
+      _ <- send(idSplits, merchantId)
+    } yield ()
+
+  private def failOnLeft[S](result: Either[String, S]): Future[S] =
+    result.fold(msg => Future.failed(new RuntimeException(msg)), Future.successful)
+
+  private[expenses] def sendCreate(
+      client: ApiClient,
+      merchants: List[GetMerchants.Response.Merchant],
+      categories: List[GetCategories.Response.Category],
+      r: ExpenseFormData.Resolved,
+      onMerchantCreated: GetMerchants.Response.Merchant => Unit,
+      onCategoryCreated: GetCategories.Response.Category => Unit
+  )(implicit ec: ExecutionContext): Future[Unit] =
+    resolveAndSend(client, merchants, categories, r, onMerchantCreated, onCategoryCreated) { (idSplits, merchantId) =>
+      for {
+        splits <- failOnLeft(ExpenseFormSplits.createSplits(r.amount, idSplits, merchants, merchantId))
+        _ <- client.createExpense(CreateExpense.Request(r.amount, r.date, r.time, merchantId, r.notes, splits))
+      } yield ()
+    }
+
+  private[expenses] def sendUpdate(
+      client: ApiClient,
+      merchants: List[GetMerchants.Response.Merchant],
+      categories: List[GetCategories.Response.Category],
+      expenseId: UUID,
+      r: ExpenseFormData.Resolved,
+      onMerchantCreated: GetMerchants.Response.Merchant => Unit,
+      onCategoryCreated: GetCategories.Response.Category => Unit
+  )(implicit ec: ExecutionContext): Future[Unit] =
+    resolveAndSend(client, merchants, categories, r, onMerchantCreated, onCategoryCreated) { (idSplits, merchantId) =>
+      for {
+        splits <- failOnLeft(updateSplits(r.amount, idSplits))
+        _ <- client.updateExpense(
+          expenseId,
+          UpdateExpense.Request(r.amount, r.date, r.time, merchantId, r.notes, splits)
+        )
+      } yield ()
+    }
 
   def isFilterActive(dateFilter: String, filterText: String): Boolean =
     dateFilter != DateFilter.Month || filterText.trim.nonEmpty
@@ -297,6 +384,10 @@ object ExpenseList {
     val history = useHistory()
 
     val (createFormData, setCreateFormData) = Hooks.useState(ExpenseFormData.initial)
+    // Merchants created by a submit join this list, so a retry or a later form reuses them by name.
+    val (merchants, setMerchants) = Hooks.useState(props.merchants.data)
+    // Categories created by a submit join this list, for the same reuse and so chips and options show them.
+    val (categories, setCategories) = Hooks.useState(props.categories.data)
     val createSubmit = SubmitHooks.useSubmit()
 
     val (error, setError) = Hooks.useState("")
@@ -332,21 +423,22 @@ object ExpenseList {
         case Failure(ex) => setError(ex.getMessage)
       }
 
-    def save[S](
+    // The splits pre-check runs before anything is created, so a failing form creates no category or merchant.
+    def save(
         formData: ExpenseFormData,
         submit: SubmitHooks.Control,
-        splits: ExpenseFormData.Resolved => Either[String, S],
-        send: (ExpenseFormData.Resolved, S) => Future[Unit]
+        splitsError: ExpenseFormData.Resolved => Option[String],
+        send: ExpenseFormData.Resolved => Future[Unit]
     )(onSaved: () => Unit): Unit =
       formData.submitRequest match {
         case None =>
           submit.fail(formData.formValidationErrors.headOption.getOrElse("Please fix the highlighted fields"))
         case Some(resolved) =>
-          splits(resolved) match {
-            case Left(msg) => submit.fail(msg)
-            case Right(validSplits) =>
+          splitsError(resolved) match {
+            case Some(msg) => submit.fail(msg)
+            case None =>
               submit.begin()
-              send(resolved, validSplits).onComplete {
+              send(resolved).onComplete {
                 case Success(_) => onSaved(); refetchExpenses()
                 case Failure(ex) => submit.fail(ex.getMessage)
               }
@@ -357,13 +449,18 @@ object ExpenseList {
       save(
         createFormData,
         createSubmit,
-        r => ExpenseFormSplits.createSplits(r.amount, r.splits, props.merchants.data, r.merchantId),
-        (r, splits) =>
-          props.ctx.api.client
-            .createExpense(
-              CreateExpense.Request(r.amount, r.date, r.time, r.merchantId, r.notes, splits)
-            )
-            .map(_ => ())
+        r =>
+          ExpenseFormSplits
+            .createSplitsError(r.amount, r.splits, merchants, ReceiptsLogic.knownMerchantId(r.merchant, merchants)),
+        r =>
+          sendCreate(
+            props.ctx.api.client,
+            merchants,
+            categories,
+            r,
+            m => setMerchants(_ :+ m),
+            c => setCategories(_ :+ c)
+          )
       ) { () =>
         createSubmit.reset()
         setCreateFormData(ExpenseFormData.initial)
@@ -415,14 +512,17 @@ object ExpenseList {
       save(
         formData,
         editSubmit,
-        r => updateSplits(r.amount, r.splits),
-        (r, splits) =>
-          props.ctx.api.client
-            .updateExpense(
-              expenseId,
-              UpdateExpense.Request(r.amount, r.date, r.time, r.merchantId, r.notes, splits)
-            )
-            .map(_ => ())
+        r => ExpenseFormSplits.updateSplitsError(r.amount, r.splits),
+        r =>
+          sendUpdate(
+            props.ctx.api.client,
+            merchants,
+            categories,
+            expenseId,
+            r,
+            m => setMerchants(_ :+ m),
+            c => setCategories(_ :+ c)
+          )
       ) { () =>
         editSubmit.reset()
         setEditing(None)
@@ -494,13 +594,14 @@ object ExpenseList {
             )
           )
         ),
-        mui.Box.sx(new CSSPropertiesUtils { if (stacked) this.width = "100%" else minWidth = "160px" })(
-          OptionalIdSelectInput.component(
-            OptionalIdSelectInput.Props(
-              field = formData.merchantId,
-              options = props.merchants.data.map(m => m.id.toString -> m.name),
-              onChange = (value: ValidationResult[Option[UUID]]) =>
-                update(cur => cur.copy(merchantId = cur.merchantId.updated(value))),
+        mui.Box.sx(new CSSPropertiesUtils { if (stacked) this.width = "100%" else minWidth = "200px" })(
+          OptionalMerchantAutocompleteInput.component(
+            OptionalMerchantAutocompleteInput.Props(
+              field = formData.merchant,
+              options = merchants,
+              label = formData.merchant.label,
+              onChange = (value: ValidationResult[Option[ExistingOrNewValue[MerchantName, UUID]]]) =>
+                update(cur => cur.copy(merchant = cur.merchant.updated(value))),
               disabled = disabled
             )
           )
@@ -518,7 +619,7 @@ object ExpenseList {
       )
     }
 
-    def splitRow(row: ExpenseSplitRow, disabled: Boolean, update: Update): ReactElement =
+    def splitRow(row: ExpenseSplitRow[ExpenseFormData.SplitCategory], disabled: Boolean, update: Update): ReactElement =
       mui.ListItem
         .normal()(
           Container(
@@ -526,11 +627,12 @@ object ExpenseList {
             alignItems = Container.Alignment.center,
             child = Fragment(
               mui.Box.sx(new CSSPropertiesUtils { minWidth = "160px" })(
-                OptionalIdSelectInput.component(
-                  OptionalIdSelectInput.Props(
+                OptionalCategoryAutocompleteInput.component(
+                  OptionalCategoryAutocompleteInput.Props(
                     field = row.category,
-                    options = props.categories.data.map(c => c.id.toString -> c.name),
-                    onChange = (value: ValidationResult[Option[UUID]]) =>
+                    options = categories,
+                    label = row.category.label,
+                    onChange = (value: ValidationResult[Option[ExistingOrNewValue[CategoryName, UUID]]]) =>
                       update(_.updateSplit(row.key, r => r.copy(category = r.category.updated(value)))),
                     disabled = disabled
                   )
@@ -599,7 +701,7 @@ object ExpenseList {
           e.date.toString.contains(q) ||
           formatAmount(e.amount).contains(q) ||
           e.splits
-            .flatMap(s => props.categories.data.find(_.id == s.categoryId))
+            .flatMap(s => categories.find(_.id == s.categoryId))
             .exists(_.name.toLowerCase.contains(q))
         }
       }
@@ -841,7 +943,7 @@ object ExpenseList {
       val rows: List[ReactElement] = dayExpenses.map { e =>
         val editingForm = editing.collect { case (id, fd) if id == e.id => fd }
         val isHovered = hoveredId.contains(e.id)
-        val firstCat = e.splits.headOption.flatMap(s => props.categories.data.find(_.id == s.categoryId))
+        val firstCat = e.splits.headOption.flatMap(s => categories.find(_.id == s.categoryId))
         val hasReceipt = e.receiptIds.nonEmpty
 
         val receiptCell: ReactElement = {
@@ -993,7 +1095,7 @@ object ExpenseList {
             })
             .onClick { _ =>
               editSubmit.reset()
-              setEditing(Some((e.id, ExpenseFormData.fromExpense(e))))
+              setEditing(Some((e.id, ExpenseFormData.fromExpense(e, categories))))
             }
             .onMouseEnter(_ => setHoveredId(Some(e.id)))
             .onMouseLeave(_ => setHoveredId(None))(
@@ -1160,7 +1262,7 @@ object ExpenseList {
         ExpenseDuplicatesPanel(
           ctx = props.ctx,
           candidates = duplicateCandidates,
-          categories = props.categories,
+          categories = GetCategories.Response(categories),
           receiptFilenames = props.receiptFilenames,
           onMerge = (c, source) => setPendingMerge(Some(c -> source)),
           onDismiss = c => setDismissed(_ + dismissKey(c)),
@@ -1185,7 +1287,7 @@ object ExpenseList {
           mui.DialogContent(
             pendingMerge.fold[ReactElement](Fragment()) { case (c, source) =>
               Fragment(
-                ExpenseDuplicatesPanel.columns(c, props.categories),
+                ExpenseDuplicatesPanel.columns(c, GetCategories.Response(categories)),
                 ExpenseDuplicatesPanel.receiptButtons(c, props.ctx, props.receiptFilenames, setError),
                 mui.DialogContentText(mergeSummary(c, source)).sx(new CSSPropertiesUtils { marginTop = "16px" })
               )

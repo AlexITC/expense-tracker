@@ -1,7 +1,17 @@
 package net.wiringbits.forms
 
+import net.wiringbits.api.models.categories.GetCategories
 import net.wiringbits.api.models.expenses.GetExpenses
-import net.wiringbits.ui.forms.{ExpLocalDate, ExpLocalTime, ExpNotes, ExpOptionalId, PositiveBigDecimal}
+import net.wiringbits.common.models.{CategoryName, MerchantName}
+import net.wiringbits.ui.forms.{
+  ExistingOrNewValue,
+  ExistingSelections,
+  ExpLocalDate,
+  ExpLocalTime,
+  ExpNotes,
+  PositiveBigDecimal
+}
+import net.wiringbits.webapp.common.validators.ValidationResult
 import org.scalatest.matchers.must.Matchers.*
 import org.scalatest.wordspec.AnyWordSpec
 
@@ -15,22 +25,50 @@ class ExpenseFormDataSpec extends AnyWordSpec {
     date = ExpenseFormData.initial.date.updated(ExpLocalDate.validate("2026-01-15"))
   )
 
-  private def withSplit(form: ExpenseFormData, categoryId: String, amount: String): ExpenseFormData = {
+  private val blankCategory: ValidationResult[ExpenseFormData.SplitCategory] = ValidationResult.Valid("", None)
+
+  private def picked(id: UUID, name: String = "Food"): ValidationResult[ExpenseFormData.SplitCategory] =
+    SubscriptionFormData.asOptional(ExistingSelections.existingCategory(name, id))
+
+  private def typedCategory(text: String): ValidationResult[ExpenseFormData.SplitCategory] =
+    SubscriptionFormData.asOptional(ExistingSelections.newCategory(text))
+
+  private def withSplit(
+      form: ExpenseFormData,
+      category: ValidationResult[ExpenseFormData.SplitCategory],
+      amount: String
+  ): ExpenseFormData = {
     val added = form.addSplit
     val key = added.splits.last.key
     added.updateSplit(
       key,
       r =>
         r.copy(
-          category = r.category.updated(ExpOptionalId.validate(categoryId)),
+          category = r.category.updated(category),
           amount = r.amount.updated(PositiveBigDecimal.validate(amount))
         )
     )
   }
 
+  private def splitsOf(form: ExpenseFormData): Option[List[(Option[(String, Option[UUID])], BigDecimal)]] =
+    form.submitRequest.map(_.splits.map { case (c, a) => (c.map(v => (v.value.string, v.id)), a) })
+
+  private def category(id: UUID, name: String) =
+    GetCategories.Response.Category(id = id, name = name, createdAt = Instant.EPOCH, description = None)
+
+  private def withMerchant(
+      form: ExpenseFormData,
+      result: ValidationResult[ExistingOrNewValue[MerchantName, UUID]]
+  ): ExpenseFormData =
+    form.copy(merchant = form.merchant.updated(SubscriptionFormData.asOptional(result)))
+
+  private def merchantOf(form: ExpenseFormData): Option[Option[(String, Option[UUID])]] =
+    form.submitRequest.map(_.merchant.map(m => (m.value.string, m.id)))
+
   private def expense(
       time: Option[LocalTime] = None,
       merchantId: Option[UUID] = None,
+      merchantName: Option[String] = Some("Store"),
       notes: Option[String] = None,
       splits: List[GetExpenses.Response.Split] = Nil
   ) =
@@ -40,7 +78,7 @@ class ExpenseFormDataSpec extends AnyWordSpec {
       date = LocalDate.parse("2026-02-03"),
       time = time,
       merchantId = merchantId,
-      merchantName = merchantId.map(_ => "Store"),
+      merchantName = merchantId.flatMap(_ => merchantName),
       notes = notes,
       splits = splits,
       createdAt = Instant.EPOCH
@@ -58,62 +96,69 @@ class ExpenseFormDataSpec extends AnyWordSpec {
       val merchantId = UUID.randomUUID()
       val categoryId = UUID.randomUUID()
       val form = withSplit(
-        filled.copy(
-          time = filled.time.updated(ExpLocalTime.optionalValidator("10:30")),
-          merchantId = filled.merchantId.updated(ExpOptionalId.validate(merchantId.toString)),
-          notes = filled.notes.updated(ExpNotes.optionalValidator("  a note "))
+        withMerchant(
+          filled.copy(
+            time = filled.time.updated(ExpLocalTime.optionalValidator("10:30")),
+            notes = filled.notes.updated(ExpNotes.optionalValidator("  a note "))
+          ),
+          ExistingSelections.existingMerchant("Store", merchantId)
         ),
-        categoryId = categoryId.toString,
+        category = picked(categoryId),
         amount = "12.50"
       )
       form.isValid must be(true)
-      form.submitRequest must be(
-        Some(
-          ExpenseFormData.Resolved(
-            amount = BigDecimal("12.50"),
-            date = LocalDate.parse("2026-01-15"),
-            time = Some(LocalTime.of(10, 30)),
-            merchantId = Some(merchantId),
-            notes = Some("a note"),
-            splits = List(Some(categoryId) -> BigDecimal("12.50"))
-          )
-        )
+      form.submitRequest.map(r => (r.amount, r.date, r.time, r.notes)) must be(
+        Some((BigDecimal("12.50"), LocalDate.parse("2026-01-15"), Some(LocalTime.of(10, 30)), Some("a note")))
       )
+      splitsOf(form) must be(Some(List(Some("Food" -> Some(categoryId)) -> BigDecimal("12.50"))))
+      merchantOf(form) must be(Some(Some("Store" -> Some(merchantId))))
     }
 
     "resolve blank optionals to None" in {
       val form = filled.copy(
         time = filled.time.updated(ExpLocalTime.optionalValidator(" ")),
-        merchantId = filled.merchantId.updated(ExpOptionalId.validate("")),
+        merchant = filled.merchant.updated(ValidationResult.Valid("", None)),
         notes = filled.notes.updated(ExpNotes.optionalValidator("   "))
       )
-      form.submitRequest.map(r => (r.time, r.merchantId, r.notes, r.splits)) must be(Some((None, None, None, Nil)))
+      form.submitRequest.map(r => (r.time, r.merchant, r.notes, r.splits)) must be(Some((None, None, None, Nil)))
     }
 
-    "keep a split row with no category" in {
-      withSplit(filled, categoryId = "", amount = "12.50").submitRequest.map(_.splits) must be(
+    "keep a split row with no category as None" in {
+      splitsOf(withSplit(filled, category = blankCategory, amount = "12.50")) must be(
         Some(List(None -> BigDecimal("12.50")))
       )
+    }
+
+    "resolve a typed new category name with no id" in {
+      splitsOf(withSplit(filled, category = typedCategory("Travel"), amount = "12.50")) must be(
+        Some(List(Some("Travel" -> None) -> BigDecimal("12.50")))
+      )
+    }
+
+    "be None for an over-limit category name" in {
+      val form = withSplit(filled, category = typedCategory("x" * (CategoryName.MaxLength + 1)), amount = "12.50")
+      form.isValid must be(false)
+      form.submitRequest must be(None)
     }
 
     "resolve multiple split rows in row order" in {
       val catA = UUID.randomUUID()
       val catB = UUID.randomUUID()
       val form = withSplit(
-        withSplit(filled, categoryId = catA.toString, amount = "4.50"),
-        categoryId = catB.toString,
+        withSplit(filled, category = picked(catA, "A"), amount = "4.50"),
+        category = picked(catB, "B"),
         amount = "8"
       )
       form.isValid must be(true)
-      form.submitRequest.map(_.splits) must be(
-        Some(List(Some(catA) -> BigDecimal("4.50"), Some(catB) -> BigDecimal("8")))
+      splitsOf(form) must be(
+        Some(List(Some("A" -> Some(catA)) -> BigDecimal("4.50"), Some("B" -> Some(catB)) -> BigDecimal("8")))
       )
     }
 
     "be None when a later split row is invalid" in {
       val form = withSplit(
-        withSplit(filled, categoryId = UUID.randomUUID().toString, amount = "4.50"),
-        categoryId = UUID.randomUUID().toString,
+        withSplit(filled, category = picked(UUID.randomUUID()), amount = "4.50"),
+        category = picked(UUID.randomUUID()),
         amount = "abc"
       )
       form.isValid must be(false)
@@ -137,8 +182,14 @@ class ExpenseFormDataSpec extends AnyWordSpec {
       form.submitRequest must be(None)
     }
 
-    "be None for a malformed merchant id" in {
-      val form = filled.copy(merchantId = filled.merchantId.updated(ExpOptionalId.validate("not-a-uuid")))
+    "resolve a typed new merchant name with no id" in {
+      merchantOf(withMerchant(filled, ExistingSelections.newMerchant("New shop"))) must be(
+        Some(Some("New shop" -> None))
+      )
+    }
+
+    "be None for an over-limit merchant name" in {
+      val form = withMerchant(filled, ExistingSelections.newMerchant("x" * (MerchantName.MaxLength + 1)))
       form.isValid must be(false)
       form.submitRequest must be(None)
     }
@@ -150,16 +201,11 @@ class ExpenseFormDataSpec extends AnyWordSpec {
     }
 
     "be None for an invalid split amount" in {
-      val form = withSplit(filled, categoryId = UUID.randomUUID().toString, amount = "-3")
+      val form = withSplit(filled, category = picked(UUID.randomUUID()), amount = "-3")
       form.isValid must be(false)
       form.submitRequest must be(None)
     }
 
-    "be None for a malformed split category" in {
-      val form = withSplit(filled, categoryId = "bogus", amount = "12.50")
-      form.isValid must be(false)
-      form.submitRequest must be(None)
-    }
   }
 
   "fields" should {
@@ -199,32 +245,42 @@ class ExpenseFormDataSpec extends AnyWordSpec {
         notes = Some(" lunch "),
         splits = List(GetExpenses.Response.Split(UUID.randomUUID(), categoryId, BigDecimal("7.25")))
       )
-      val form = ExpenseFormData.fromExpense(e)
+      val form = ExpenseFormData.fromExpense(e, List(category(categoryId, "Food")))
       form.amount.inputValue must be("7.25")
       form.date.inputValue must be("2026-02-03")
       form.time.inputValue must be("09:15")
-      form.merchantId.inputValue must be(merchantId.toString)
+      form.merchant.inputValue must be("Store")
+      form.merchant.name must be("expense-edit-merchant")
       form.notes.inputValue must be(" lunch ")
-      form.splits.map(r => (r.category.inputValue, r.amount.inputValue)) must be(List(categoryId.toString -> "7.25"))
+      form.splits.map(r => (r.category.inputValue, r.amount.inputValue)) must be(List("Food" -> "7.25"))
+      form.splits.map(_.category.name) must be(List("expense-edit-split-0-category"))
       form.amount.name must be("expense-edit-amount")
-      form.submitRequest must be(
-        Some(
-          ExpenseFormData.Resolved(
-            amount = e.amount,
-            date = e.date,
-            time = e.time,
-            merchantId = Some(merchantId),
-            notes = Some("lunch"),
-            splits = List(Some(categoryId) -> BigDecimal("7.25"))
-          )
-        )
+      form.submitRequest.map(r => (r.amount, r.date, r.time, r.notes)) must be(
+        Some((e.amount, e.date, e.time, Some("lunch")))
       )
+      splitsOf(form) must be(Some(List(Some("Food" -> Some(categoryId)) -> BigDecimal("7.25"))))
+      merchantOf(form) must be(Some(Some("Store" -> Some(merchantId))))
+    }
+
+    "block the save when the merchant id has no name" in {
+      val form = ExpenseFormData.fromExpense(expense(merchantId = Some(UUID.randomUUID()), merchantName = None), Nil)
+      form.isValid must be(false)
+      form.submitRequest must be(None)
+    }
+
+    "block the save when a split category is missing from the list" in {
+      val e =
+        expense(splits = List(GetExpenses.Response.Split(UUID.randomUUID(), UUID.randomUUID(), BigDecimal("7.25"))))
+      val form = ExpenseFormData.fromExpense(e, List(category(UUID.randomUUID(), "Other")))
+      form.splits.map(_.category.valueOpt) must be(List(None))
+      form.isValid must be(false)
+      form.submitRequest must be(None)
     }
 
     "seed blanks for missing optional values" in {
-      val form = ExpenseFormData.fromExpense(expense())
-      (form.time.inputValue, form.merchantId.inputValue, form.notes.inputValue, form.splits) must be(("", "", "", Nil))
-      form.submitRequest.map(r => (r.time, r.merchantId, r.notes)) must be(Some((None, None, None)))
+      val form = ExpenseFormData.fromExpense(expense(), Nil)
+      (form.time.inputValue, form.merchant.inputValue, form.notes.inputValue, form.splits) must be(("", "", "", Nil))
+      form.submitRequest.map(r => (r.time, r.merchant, r.notes)) must be(Some((None, None, None)))
     }
   }
 }
