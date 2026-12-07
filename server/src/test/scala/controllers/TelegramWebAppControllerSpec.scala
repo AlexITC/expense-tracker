@@ -214,6 +214,30 @@ class TelegramWebAppControllerSpec extends PlayPostgresSpec with MockitoSugar {
       body must include("Coffee Shop")
     }
 
+    "target the already linked expense when a receipt page is reloaded" in {
+      val userId = createUserId()
+      val receiptId = createParsedReceipt(userId, BigDecimal("12.50"), LocalDate.of(2026, 1, 15), "Coffee Shop")
+      val expenseId = createExpenseId(userId, BigDecimal("12.50"), LocalDate.of(2026, 1, 15), None)
+      app.injector
+        .instanceOf[ReceiptRepository]
+        .linkToExpense(id = receiptId, userId = userId, expenseId = expenseId)
+        .futureValue
+      val result = GET(s"/telegram/webapp?receipt=$receiptId&dev_user_id=$userId")
+      status(result) must be(OK)
+      contentAsString(result) must include(s"""var TARGET_EXPENSE_ID = "$expenseId"""")
+    }
+
+    "target a new expense for an unlinked receipt" in {
+      val userId = createUserId()
+      val receiptId = createParsedReceipt(userId, BigDecimal("12.50"), LocalDate.of(2026, 1, 15), "Coffee Shop")
+      val result = GET(s"/telegram/webapp?receipt=$receiptId&dev_user_id=$userId")
+      status(result) must be(OK)
+      val idPattern = """var TARGET_EXPENSE_ID = "([0-9a-f-]{36})"""".r
+      val targetId = UUID.fromString(idPattern.findFirstMatchIn(contentAsString(result)).value.group(1))
+      targetId must not be receiptId
+      app.injector.instanceOf[ExpensesRepository].find(id = targetId, userId = userId).futureValue must be(None)
+    }
+
     "return OK with prefilled form for an expense" in {
       val userId = createUserId()
       val expenseId = createExpenseId(userId, BigDecimal("99.00"), LocalDate.of(2026, 3, 1), Some("Dinner"))

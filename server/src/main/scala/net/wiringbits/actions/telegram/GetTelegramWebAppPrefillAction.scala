@@ -51,7 +51,8 @@ class GetTelegramWebAppPrefillAction @Inject() (
     receiptRepository.find(id = id, userId = userId).flatMap {
       case None => Future.successful(Left("Receipt not found"))
       case Some(r) =>
-        val targetExpenseId = UuidCreator.getTimeOrderedEpoch()
+        // A reloaded page must target the expense already created from this receipt, not a new one.
+        val targetExpenseId = r.expenseId.getOrElse(UuidCreator.getTimeOrderedEpoch())
         for {
           merchants <- merchantsRepository.all(userId)
           cats <- categoriesRepository.all(userId)
