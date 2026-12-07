@@ -55,50 +55,129 @@ class UpsertTelegramWebAppExpenseAction @Inject() (
       case Left(msg) => Future.successful(Left(Error.Invalid(msg)))
       case Right(()) =>
         expensesRepository.find(id = expenseId, userId = userId).flatMap {
-          case None =>
-            for {
-              merchantId <- resolveMerchant(userId, normalizedMerchantName)
-              catIdOpt <- resolveCategory(userId, category)
-              _ <- createExpense(
-                userId = userId,
-                expenseId = expenseId,
-                amount = amount,
-                date = date,
-                merchantId = merchantId,
-                catIdOpt = catIdOpt,
-                notes = notes
-              )
-              _ <- receiptId.fold(Future.unit)(rid =>
-                receiptRepository.linkToExpense(id = rid, userId = userId, expenseId = expenseId)
-              )
-              _ <- notifyTelegram(
-                userId = userId,
-                expenseId = expenseId,
-                merchantName = normalizedMerchantName,
-                amount = amount,
-                date = date,
-                category = category
-              )
-            } yield Right(())
           case Some(existing) =>
-            for {
-              merchantId <- resolveMerchant(userId, normalizedMerchantName)
-              catIdOpt <- resolveCategory(userId, category)
-              splits <- buildUpdateSplits(userId = userId, expenseId = expenseId, catIdOpt, amount)
-              _ <- expensesRepository
-                .update(id = expenseId, userId = userId, amount, date, existing.time, merchantId, notes, splits)
-              _ <- notifyTelegram(
-                userId = userId,
-                expenseId = expenseId,
-                merchantName = normalizedMerchantName,
-                amount = amount,
-                date = date,
-                category = category
-              )
-            } yield Right(())
+            updateExpense(
+              userId = userId,
+              existing = existing,
+              amount = amount,
+              date = date,
+              merchantName = normalizedMerchantName,
+              category = category,
+              notes = notes
+            )
+          case None =>
+            receiptId match {
+              case None =>
+                create(
+                  userId = userId,
+                  expenseId = expenseId,
+                  receiptId = None,
+                  amount = amount,
+                  date = date,
+                  merchantName = normalizedMerchantName,
+                  category = category,
+                  notes = notes
+                )
+              case Some(rid) =>
+                receiptRepository.find(id = rid, userId = userId).flatMap {
+                  case None => Future.successful(Left(Error.Invalid("Receipt not found")))
+                  // A reloaded page submits a fresh expense id, so an already linked receipt updates its expense
+                  case Some(receipt) =>
+                    receipt.expenseId match {
+                      case Some(linkedId) =>
+                        expensesRepository.find(id = linkedId, userId = userId).flatMap {
+                          case None => Future.successful(Left(Error.Invalid("Receipt not found")))
+                          case Some(existing) =>
+                            updateExpense(
+                              userId = userId,
+                              existing = existing,
+                              amount = amount,
+                              date = date,
+                              merchantName = normalizedMerchantName,
+                              category = category,
+                              notes = notes
+                            )
+                        }
+                      case None =>
+                        create(
+                          userId = userId,
+                          expenseId = expenseId,
+                          receiptId = Some(rid),
+                          amount = amount,
+                          date = date,
+                          merchantName = normalizedMerchantName,
+                          category = category,
+                          notes = notes
+                        )
+                    }
+                }
+            }
         }
     }
   }
+
+  private def create(
+      userId: UUID,
+      expenseId: UUID,
+      receiptId: Option[UUID],
+      amount: BigDecimal,
+      date: LocalDate,
+      merchantName: Option[String],
+      category: Option[String],
+      notes: Option[String]
+  ): Future[Either[Error, Unit]] =
+    for {
+      merchantId <- resolveMerchant(userId, merchantName)
+      catIdOpt <- resolveCategory(userId, category)
+      (expense, splits) = buildExpense(
+        userId = userId,
+        expenseId = expenseId,
+        amount = amount,
+        date = date,
+        merchantId = merchantId,
+        catIdOpt = catIdOpt,
+        notes = notes
+      )
+      // The receipt link commits with the expense so a failure cannot leave an unlinked duplicate behind
+      _ <- receiptId match {
+        case None => expensesRepository.create(expense, splits)
+        case Some(rid) =>
+          receiptRepository.confirm(id = rid, userId = userId, expense = expense, splits = splits).map(_ => ())
+      }
+      _ <- notifyTelegram(
+        userId = userId,
+        expenseId = expenseId,
+        merchantName = merchantName,
+        amount = amount,
+        date = date,
+        category = category
+      )
+    } yield Right(())
+
+  private def updateExpense(
+      userId: UUID,
+      existing: Expense,
+      amount: BigDecimal,
+      date: LocalDate,
+      merchantName: Option[String],
+      category: Option[String],
+      notes: Option[String]
+  ): Future[Either[Error, Unit]] =
+    for {
+      merchantId <- resolveMerchant(userId, merchantName)
+      catIdOpt <- resolveCategory(userId, category)
+      splits <- buildUpdateSplits(userId = userId, expenseId = existing.id, catIdOpt, amount)
+      _ <- expensesRepository
+        .update(id = existing.id, userId = userId, amount, date, existing.time, merchantId, notes, splits)
+      _ <- notifyTelegram(
+        userId = userId,
+        expenseId = existing.id,
+        merchantName = merchantName,
+        amount = amount,
+        date = date,
+        category = category
+      )
+    } yield Right(())
 
   private def validate(
       merchantName: Option[String],
@@ -125,7 +204,7 @@ class UpsertTelegramWebAppExpenseAction @Inject() (
       case Some(name) => categoriesRepository.getOrCreate(userId, name, description = None).map(c => Some(c.id))
     }
 
-  private def createExpense(
+  private def buildExpense(
       userId: UUID,
       expenseId: UUID,
       amount: BigDecimal,
@@ -133,7 +212,7 @@ class UpsertTelegramWebAppExpenseAction @Inject() (
       merchantId: Option[UUID],
       catIdOpt: Option[UUID],
       notes: Option[String]
-  ): Future[Unit] = {
+  ): (Expense.Create, List[ExpenseCategorySplit.Create]) = {
     val now = clock.instant()
     val expense = Expense.Create(
       id = expenseId,
@@ -155,7 +234,7 @@ class UpsertTelegramWebAppExpenseAction @Inject() (
         amount
       )
     }
-    expensesRepository.create(expense, splits)
+    (expense, splits)
   }
 
   private def buildUpdateSplits(

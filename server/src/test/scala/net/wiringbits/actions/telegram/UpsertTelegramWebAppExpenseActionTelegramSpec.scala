@@ -179,6 +179,95 @@ class UpsertTelegramWebAppExpenseActionTelegramSpec extends RepositorySpec with 
       telegramApi.sent must be(empty)
     }
 
+    "update the linked expense when the receipt is resubmitted with a new expense id" in withRepositories() {
+      implicit repositories =>
+        val messageId = RandomData.randomTelegramUserId()
+        val doc = createTelegramReceipt(Some(messageId))
+        val expenseIdA = UUID.randomUUID()
+        val expenseIdB = UUID.randomUUID()
+        upsert(
+          newAction(new FakeTelegramApi()(using executionContext)),
+          userId = doc.userId,
+          expenseId = expenseIdA,
+          receiptId = Some(doc.receiptId),
+          amount = BigDecimal("10"),
+          date = LocalDate.of(2026, 3, 1),
+          merchantName = Some("Restaurant"),
+          category = Some("Food")
+        ) must be(Right(()))
+        val telegramApi = new FakeTelegramApi()(using executionContext)
+
+        val result = upsert(
+          newAction(telegramApi),
+          userId = doc.userId,
+          expenseId = expenseIdB,
+          receiptId = Some(doc.receiptId),
+          amount = BigDecimal("25"),
+          date = LocalDate.of(2026, 3, 7),
+          merchantName = Some("Bakery"),
+          category = Some("Snacks")
+        )
+
+        result must be(Right(()))
+        val expenses = repositories.expenses
+          .all(userId = doc.userId, from = None, to = None, unlinkedOnly = false)
+          .futureValue
+        expenses.map(_.id) must be(List(expenseIdA))
+        val expense = expenses.head
+        expense.amount must be(BigDecimal("25"))
+        expense.date must be(LocalDate.of(2026, 3, 7))
+        val merchant = repositories.merchants.findByName(doc.userId, "Bakery").futureValue.value
+        expense.merchantId must be(Some(merchant.id))
+        val splits =
+          repositories.expenses.findSplitsByExpenseId(expenseId = expenseIdA, userId = doc.userId).futureValue
+        splits.map(_.amount) must be(List(BigDecimal("25")))
+        val category = repositories.categories.find(id = splits.head.categoryId, userId = doc.userId).futureValue.value
+        category.name must be("Snacks")
+        repositories.receipts.find(doc.receiptId, doc.userId).futureValue.value.expenseId must be(Some(expenseIdA))
+        repositories.expenses.find(expenseIdB, doc.userId).futureValue must be(None)
+        telegramApi.edited must be(
+          List(
+            FakeTelegramApi.Edited(
+              chatId = doc.chatId,
+              messageId = messageId,
+              text = "Expense saved: Bakery · 25 · 2026-03-07 · Snacks",
+              button = editButton(expenseIdA)
+            )
+          )
+        )
+    }
+
+    "update the linked expense when the receipt is resubmitted with the same expense id" in withRepositories() {
+      implicit repositories =>
+        val doc = createTelegramReceipt(Some(RandomData.randomTelegramUserId()))
+        val expenseId = UUID.randomUUID()
+        upsert(
+          newAction(new FakeTelegramApi()(using executionContext)),
+          userId = doc.userId,
+          expenseId = expenseId,
+          receiptId = Some(doc.receiptId),
+          amount = BigDecimal("10"),
+          date = LocalDate.of(2026, 3, 1),
+          merchantName = Some("Restaurant")
+        ) must be(Right(()))
+
+        val result = upsert(
+          newAction(new FakeTelegramApi()(using executionContext)),
+          userId = doc.userId,
+          expenseId = expenseId,
+          receiptId = Some(doc.receiptId),
+          amount = BigDecimal("30"),
+          date = LocalDate.of(2026, 3, 2),
+          merchantName = Some("Restaurant")
+        )
+
+        result must be(Right(()))
+        val expense = repositories.expenses.find(expenseId, doc.userId).futureValue.value
+        expense.amount must be(BigDecimal("30"))
+        expense.date must be(LocalDate.of(2026, 3, 2))
+        repositories.receipts.find(doc.receiptId, doc.userId).futureValue.value.expenseId must be(Some(expenseId))
+    }
+
     "send a fresh message with the Edit button and store its id when the stored message is gone" in withRepositories() {
       implicit repositories =>
         val oldMessageId = RandomData.randomTelegramUserId()
