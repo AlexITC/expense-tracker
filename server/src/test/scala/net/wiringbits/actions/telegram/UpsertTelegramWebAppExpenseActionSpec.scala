@@ -275,25 +275,26 @@ class UpsertTelegramWebAppExpenseActionSpec extends RepositorySpec with Reposito
         repositories.receipts.find(receipt.id, user.id).futureValue.value.expenseId must be(None)
     }
 
-    "return Left when a Telegram receipt is submitted with the id of an expense linked to another receipt" in withRepositories() {
+    "return Left when a linked Telegram receipt is submitted with the id of another existing expense" in withRepositories() {
       implicit repositories =>
         val user = createUser().futureValue
-        val linkedReceipt = createTelegramReceipt(user.id)
-        val expenseId = UUID.randomUUID()
+        val receipt = createTelegramReceipt(user.id)
+        val linkedExpenseId = UUID.randomUUID()
         upsert(
           userId = user.id,
-          expenseId = expenseId,
-          receiptId = Some(linkedReceipt.id),
+          expenseId = linkedExpenseId,
+          receiptId = Some(receipt.id),
           amount = BigDecimal("10"),
           merchantName = None,
           category = None
         ) must be(Right(()))
-        val before = repositories.expenses.find(expenseId, user.id).futureValue.value
-        val receipt = createTelegramReceipt(user.id)
+        val linkedBefore = repositories.expenses.find(linkedExpenseId, user.id).futureValue.value
+        val other = createExpense(user.id).futureValue
+        val otherBefore = repositories.expenses.find(other.id, user.id).futureValue.value
 
         val result = upsert(
           userId = user.id,
-          expenseId = expenseId,
+          expenseId = other.id,
           receiptId = Some(receipt.id),
           amount = BigDecimal("99"),
           merchantName = Some(RandomData.randomString()),
@@ -301,9 +302,9 @@ class UpsertTelegramWebAppExpenseActionSpec extends RepositorySpec with Reposito
         )
 
         result must be(Left(Error.Invalid("Expense was not created from this Telegram receipt")))
-        repositories.expenses.find(expenseId, user.id).futureValue.value must be(before)
-        repositories.receipts.find(receipt.id, user.id).futureValue.value.expenseId must be(None)
-        repositories.receipts.find(linkedReceipt.id, user.id).futureValue.value.expenseId must be(Some(expenseId))
+        repositories.expenses.find(other.id, user.id).futureValue.value must be(otherBefore)
+        repositories.expenses.find(linkedExpenseId, user.id).futureValue.value must be(linkedBefore)
+        repositories.receipts.find(receipt.id, user.id).futureValue.value.expenseId must be(Some(linkedExpenseId))
     }
 
     "never modify another user's expense" in withRepositories() { implicit repositories =>
