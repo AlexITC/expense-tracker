@@ -1,5 +1,5 @@
 ---
-description: Scala coding patterns — Chimney for case-class and sum-type mapping, no dropped Futures, no silent defaults for missing data, avoid default parameter values, no read-compat shims for regenerable persisted data, enums over stringly-typed values, validated primitives built with validate/parse not .trusted outside tests and DAO row parsing, primitive held in form state not constructed at submit
+description: Scala coding patterns: Chimney for case-class and sum-type mapping, no dropped Futures, no silent defaults for missing data, avoid default parameter values, no read-compat shims for regenerable persisted data, enums over stringly-typed values, validated primitives built with validate/parse not .trusted outside tests and DAO row parsing, primitive held in form state not constructed at submit, flat control flow (no nested matches, no repeated argument lists)
 ---
 
 Review the added/changed lines for the patterns below only. Report clear,
@@ -177,3 +177,26 @@ log it only after the user is authenticated/resolved, never before. Not: genuine
 system/background logs with no user in scope (startup, an unauthenticated webhook
 before the user is identified, a purely entity-keyed message where no userId is
 available).
+
+## Flat control flow: no nested matches, no repeated argument lists
+Flag a `match` or `flatMap { case ... }` nested inside a `case` branch of another
+`match`/`flatMap { case ... }` when the nesting is 3 or more levels deep. Example
+of the smell: `find(a).flatMap { case Some(..) => ..; case None => b match { case
+None => ..; case Some(x) => find(x).flatMap { case None => ..; case Some(y) =>
+y.c match { .. } } } }`.
+- Independent values: match on a tuple, `(a, b) match { case (Some(x), None) => ..
+  }`.
+- Dependent lookups (the second needs the first's result): do the lookups in a
+  for-comprehension and produce a small decision value (a sealed type such as
+  `UpdateExisting` / `Create` / `NotFound`), then match ONCE on it. Do not nest the
+  lookups.
+- Not: an inner match on a value that only exists inside that branch, up to 2
+  levels.
+
+Also flag repeated argument lists:
+- The same call in 2 or more branches of a method that differs by only 1-2
+  arguments: compute the differing argument first, then make one call.
+- 4 or more arguments passed unchanged through 2 or more calls in one method:
+  group them in a case class (a parameter object).
+
+Indentation depth is checked by the deterministic `code-shape` check, not here.
