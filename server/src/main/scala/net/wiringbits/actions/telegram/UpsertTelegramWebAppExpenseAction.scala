@@ -5,7 +5,7 @@ import net.wiringbits.actions.telegram.UpsertTelegramWebAppExpenseAction.{Error,
 import net.wiringbits.apis.TelegramApi
 import net.wiringbits.common.models.CategoryName
 import net.wiringbits.config.WebAppConfig
-import net.wiringbits.repositories.models.{Expense, ExpenseCategorySplit}
+import net.wiringbits.repositories.models.{Expense, ExpenseCategorySplit, Receipt, TelegramReceipt}
 import net.wiringbits.repositories.{
   CategoriesRepository,
   ExpensesRepository,
@@ -33,8 +33,8 @@ object UpsertTelegramWebAppExpenseAction {
   private sealed trait Target
   private object Target {
     case class Existing(expense: Expense) extends Target
-    case class New(receiptId: Option[UUID]) extends Target
-    case object ReceiptNotFound extends Target
+    case class New(receiptId: UUID) extends Target
+    case class Rejected(message: String) extends Target
   }
 
   sealed trait Error
@@ -80,7 +80,7 @@ class UpsertTelegramWebAppExpenseAction @Inject() (
           case Target.Existing(existing) => updateExpense(userId = userId, existing = existing, submission = submission)
           case Target.New(linkedReceiptId) =>
             create(userId = userId, expenseId = expenseId, receiptId = linkedReceiptId, submission = submission)
-          case Target.ReceiptNotFound => Future.successful(Left(Error.Invalid("Receipt not found")))
+          case Target.Rejected(message) => Future.successful(Left(Error.Invalid(message)))
         }
     }
   }
@@ -88,29 +88,34 @@ class UpsertTelegramWebAppExpenseAction @Inject() (
   /** Decides which expense the submission is about before anything is written. */
   private def resolveTarget(userId: UUID, expenseId: UUID, receiptId: Option[UUID]): Future[Target] =
     for {
+      receipt <- receiptId.fold(Future.successful(Option.empty[Receipt]))(id =>
+        receiptRepository.find(id = id, userId = userId)
+      )
+      telegramReceipt <- receiptId.fold(Future.successful(Option.empty[TelegramReceipt]))(id =>
+        telegramReceiptRepository.findByReceiptId(receiptId = id, userId = userId)
+      )
       byId <- expensesRepository.find(id = expenseId, userId = userId)
-      receipt <- (byId, receiptId) match {
-        case (None, Some(rid)) => receiptRepository.find(id = rid, userId = userId)
-        case _ => Future.successful(None)
-      }
-      linked <- receipt.flatMap(_.expenseId) match {
-        case Some(linkedId) => expensesRepository.find(id = linkedId, userId = userId)
-        case None => Future.successful(None)
-      }
-    } yield (byId, receiptId, receipt, linked) match {
-      case (Some(existing), _, _, _) => Target.Existing(existing)
-      case (None, None, _, _) => Target.New(receiptId = None)
-      case (None, Some(_), None, _) => Target.ReceiptNotFound
+      linked <- receipt
+        .flatMap(_.expenseId)
+        .fold(Future.successful(Option.empty[Expense]))(id => expensesRepository.find(id = id, userId = userId))
+    } yield (receiptId, receipt, telegramReceipt, byId, linked) match {
+      case (None, _, _, _, _) => Target.Rejected("Receipt is required")
+      case (Some(_), None, _, _, _) => Target.Rejected("Receipt not found")
+      case (Some(_), Some(_), None, _, _) => Target.Rejected("Receipt did not come from Telegram")
       // A reloaded page submits a fresh expense id, so an already linked receipt updates its expense
-      case (None, Some(_), Some(_), Some(existing)) => Target.Existing(existing)
-      case (None, Some(_), Some(r), None) if r.expenseId.isEmpty => Target.New(receiptId)
-      case (None, Some(_), Some(_), None) => Target.ReceiptNotFound
+      case (Some(_), Some(_), Some(_), None, Some(existing)) => Target.Existing(existing)
+      case (Some(_), Some(_), Some(_), Some(submitted), Some(existing)) if submitted.id == existing.id =>
+        Target.Existing(existing)
+      case (Some(_), Some(r), Some(_), _, None) if r.expenseId.isDefined => Target.Rejected("Receipt not found")
+      case (Some(_), Some(r), Some(_), None, None) => Target.New(r.id)
+      case (Some(_), Some(_), Some(_), Some(_), _) =>
+        Target.Rejected("Expense was not created from this Telegram receipt")
     }
 
   private def create(
       userId: UUID,
       expenseId: UUID,
-      receiptId: Option[UUID],
+      receiptId: UUID,
       submission: Submission
   ): Future[Either[Error, Unit]] =
     for {
@@ -126,11 +131,7 @@ class UpsertTelegramWebAppExpenseAction @Inject() (
         notes = submission.notes
       )
       // The receipt link commits with the expense so a failure cannot leave an unlinked duplicate behind
-      _ <- receiptId match {
-        case None => expensesRepository.create(expense, splits)
-        case Some(rid) =>
-          receiptRepository.confirm(id = rid, userId = userId, expense = expense, splits = splits).map(_ => ())
-      }
+      _ <- receiptRepository.confirm(id = receiptId, userId = userId, expense = expense, splits = splits)
       _ <- notifyTelegram(userId = userId, expenseId = expenseId, submission = submission)
     } yield Right(())
 

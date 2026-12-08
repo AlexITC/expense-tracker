@@ -14,6 +14,7 @@ import net.wiringbits.repositories.{
   ExpensesRepository,
   MerchantsRepository,
   ReceiptRepository,
+  TelegramReceiptRepository,
   TelegramRepository,
   UsersRepository
 }
@@ -160,6 +161,36 @@ class TelegramWebAppControllerSpec extends PlayPostgresSpec with MockitoSugar {
     id
   }
 
+  private def createTelegramReceipt(
+      userId: UUID,
+      amount: BigDecimal,
+      date: LocalDate,
+      merchantName: String
+  )(implicit app: Application): UUID = {
+    val receiptId = createParsedReceipt(userId, amount, date, merchantName)
+    app.injector
+      .instanceOf[TelegramReceiptRepository]
+      .create(id = UUID.randomUUID(), receiptId = receiptId, chatId = RandomData.randomTelegramUserId())
+      .futureValue
+    receiptId
+  }
+
+  /** Creates an expense linked to a Telegram receipt, as saving from the web app does. */
+  private def createTelegramExpenseId(
+      userId: UUID,
+      amount: BigDecimal,
+      date: LocalDate,
+      notes: Option[String]
+  )(implicit app: Application): UUID = {
+    val receiptId = createTelegramReceipt(userId, amount, date, "Shop")
+    val expenseId = createExpenseId(userId, amount, date, notes)
+    app.injector
+      .instanceOf[ReceiptRepository]
+      .linkToExpense(id = receiptId, userId = userId, expenseId = expenseId)
+      .futureValue
+    expenseId
+  }
+
   private def linkBotUser(userId: UUID, telegramUserId: Long)(implicit app: Application): Unit =
     app.injector.instanceOf[TelegramRepository].createBotUser(UUID.randomUUID(), userId, telegramUserId).futureValue
 
@@ -205,7 +236,7 @@ class TelegramWebAppControllerSpec extends PlayPostgresSpec with MockitoSugar {
 
     "return OK with prefilled form for a receipt" in {
       val userId = createUserId()
-      val receiptId = createParsedReceipt(userId, BigDecimal("12.50"), LocalDate.of(2026, 1, 15), "Coffee Shop")
+      val receiptId = createTelegramReceipt(userId, BigDecimal("12.50"), LocalDate.of(2026, 1, 15), "Coffee Shop")
       val result = GET(s"/telegram/webapp?receipt=$receiptId&dev_user_id=$userId")
       status(result) must be(OK)
       val body = contentAsString(result)
@@ -216,7 +247,7 @@ class TelegramWebAppControllerSpec extends PlayPostgresSpec with MockitoSugar {
 
     "target the already linked expense when a receipt page is reloaded" in {
       val userId = createUserId()
-      val receiptId = createParsedReceipt(userId, BigDecimal("12.50"), LocalDate.of(2026, 1, 15), "Coffee Shop")
+      val receiptId = createTelegramReceipt(userId, BigDecimal("12.50"), LocalDate.of(2026, 1, 15), "Coffee Shop")
       val expenseId = createExpenseId(userId, BigDecimal("12.50"), LocalDate.of(2026, 1, 15), None)
       app.injector
         .instanceOf[ReceiptRepository]
@@ -229,7 +260,7 @@ class TelegramWebAppControllerSpec extends PlayPostgresSpec with MockitoSugar {
 
     "target a new expense for an unlinked receipt" in {
       val userId = createUserId()
-      val receiptId = createParsedReceipt(userId, BigDecimal("12.50"), LocalDate.of(2026, 1, 15), "Coffee Shop")
+      val receiptId = createTelegramReceipt(userId, BigDecimal("12.50"), LocalDate.of(2026, 1, 15), "Coffee Shop")
       val result = GET(s"/telegram/webapp?receipt=$receiptId&dev_user_id=$userId")
       status(result) must be(OK)
       val idPattern = """var TARGET_EXPENSE_ID = "([0-9a-f-]{36})"""".r
@@ -240,7 +271,7 @@ class TelegramWebAppControllerSpec extends PlayPostgresSpec with MockitoSugar {
 
     "return OK with prefilled form for an expense" in {
       val userId = createUserId()
-      val expenseId = createExpenseId(userId, BigDecimal("99.00"), LocalDate.of(2026, 3, 1), Some("Dinner"))
+      val expenseId = createTelegramExpenseId(userId, BigDecimal("99.00"), LocalDate.of(2026, 3, 1), Some("Dinner"))
       val result = GET(s"/telegram/webapp?expense=$expenseId&dev_user_id=$userId")
       status(result) must be(OK)
       val body = contentAsString(result)
@@ -249,11 +280,43 @@ class TelegramWebAppControllerSpec extends PlayPostgresSpec with MockitoSugar {
       body must include("Dinner")
     }
 
+    "send the linked Telegram receipt id when editing an expense" in {
+      val userId = createUserId()
+      val receiptId = createTelegramReceipt(userId, BigDecimal("99.00"), LocalDate.of(2026, 3, 1), "Shop")
+      val expenseId = createExpenseId(userId, BigDecimal("99.00"), LocalDate.of(2026, 3, 1), None)
+      app.injector
+        .instanceOf[ReceiptRepository]
+        .linkToExpense(id = receiptId, userId = userId, expenseId = expenseId)
+        .futureValue
+      val result = GET(s"/telegram/webapp?expense=$expenseId&dev_user_id=$userId")
+      status(result) must be(OK)
+      contentAsString(result) must include(s"""var RECEIPT_ID = "$receiptId"""")
+    }
+
+    "return NotFound for a receipt that did not come from Telegram" in {
+      val userId = createUserId()
+      val receiptId = createParsedReceipt(userId, BigDecimal("12.50"), LocalDate.of(2026, 1, 15), "Coffee Shop")
+      status(GET(s"/telegram/webapp?receipt=$receiptId&dev_user_id=$userId")) must be(NOT_FOUND)
+    }
+
+    "return NotFound for an expense not created from a Telegram receipt" in {
+      val userId = createUserId()
+      val expenseId = createExpenseId(userId, BigDecimal("99.00"), LocalDate.of(2026, 3, 1), Some("Dinner"))
+      status(GET(s"/telegram/webapp?expense=$expenseId&dev_user_id=$userId")) must be(NOT_FOUND)
+    }
+
+    "return NotFound for another user's Telegram expense" in {
+      val owner = createUserId()
+      val other = createUserId()
+      val expenseId = createTelegramExpenseId(owner, BigDecimal("99.00"), LocalDate.of(2026, 3, 1), None)
+      status(GET(s"/telegram/webapp?expense=$expenseId&dev_user_id=$other")) must be(NOT_FOUND)
+    }
+
     "not let merchant names break out of the page" in {
       val userId = createUserId()
       val evil = "</script><img src=x onerror=alert(1)>"
       app.injector.instanceOf[MerchantsRepository].createPendingIfAbsent(userId, evil).futureValue
-      val expenseId = createExpenseId(userId, BigDecimal("15.00"), LocalDate.of(2026, 4, 2), None)
+      val expenseId = createTelegramExpenseId(userId, BigDecimal("15.00"), LocalDate.of(2026, 4, 2), None)
       val result = GET(s"/telegram/webapp?expense=$expenseId&dev_user_id=$userId")
       status(result) must be(OK)
       val body = contentAsString(result)
@@ -263,7 +326,7 @@ class TelegramWebAppControllerSpec extends PlayPostgresSpec with MockitoSugar {
 
     "render the save error element and the double-submit guard" in {
       val userId = createUserId()
-      val expenseId = createExpenseId(userId, BigDecimal("15.00"), LocalDate.of(2026, 4, 2), None)
+      val expenseId = createTelegramExpenseId(userId, BigDecimal("15.00"), LocalDate.of(2026, 4, 2), None)
       val result = GET(s"/telegram/webapp?expense=$expenseId&dev_user_id=$userId")
       status(result) must be(OK)
       val body = contentAsString(result)
@@ -295,7 +358,7 @@ class TelegramWebAppControllerSpec extends PlayPostgresSpec with MockitoSugar {
       val telegramUserId = RandomData.randomTelegramUserId()
       val userId = createUserId()
       linkBotUser(userId, telegramUserId)
-      val receiptId = createParsedReceipt(userId, BigDecimal("12.50"), LocalDate.of(2026, 1, 15), "Coffee Shop")
+      val receiptId = createTelegramReceipt(userId, BigDecimal("12.50"), LocalDate.of(2026, 1, 15), "Coffee Shop")
       val initData = signedInitData("test", telegramUserId)
       val result = GET(s"/telegram/webapp?receipt=$receiptId&init_data=${enc(initData)}")
       status(result) must be(OK)
@@ -320,7 +383,9 @@ class TelegramWebAppControllerSpec extends PlayPostgresSpec with MockitoSugar {
 
     "return OK on happy path in dev mode" in {
       val userId = createUserId()
-      val body = """{"amount":25.00,"date":"2026-05-10","merchantName":"Supermarket","category":"Groceries"}"""
+      val receiptId = createTelegramReceipt(userId, BigDecimal("25.00"), LocalDate.of(2026, 5, 10), "Supermarket")
+      val body =
+        s"""{"receiptId":"$receiptId","amount":25.00,"date":"2026-05-10","merchantName":"Supermarket","category":"Groceries"}"""
       val result = PUT(s"/telegram/webapp/expenses/${UUID.randomUUID()}?dev_user_id=$userId", body)
       status(result) must be(OK)
       contentAsString(result) must include("true")
@@ -331,8 +396,10 @@ class TelegramWebAppControllerSpec extends PlayPostgresSpec with MockitoSugar {
       val telegramUserId = RandomData.randomTelegramUserId()
       val userId = createUserId()
       linkBotUser(userId, telegramUserId)
+      val receiptId = createTelegramReceipt(userId, BigDecimal("9.99"), LocalDate.of(2026, 3, 10), "Bakery")
       val initData = signedInitData("test", telegramUserId)
-      val body = """{"amount":9.99,"date":"2026-03-10","merchantName":"Bakery","category":"Groceries"}"""
+      val body =
+        s"""{"receiptId":"$receiptId","amount":9.99,"date":"2026-03-10","merchantName":"Bakery","category":"Groceries"}"""
       val result =
         PUT(s"/telegram/webapp/expenses/${UUID.randomUUID()}", body, "X-Telegram-Init-Data" -> initData)
       status(result) must be(OK)
