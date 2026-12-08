@@ -1,5 +1,5 @@
 ---
-description: Scala coding patterns — Chimney for case-class and sum-type mapping, no dropped Futures, no silent defaults for missing data, avoid default parameter values, no read-compat shims for regenerable persisted data, enums over stringly-typed values, validated primitives built with validate/parse not .trusted outside tests and DAO row parsing, primitive held in form state not constructed at submit, flat control flow (no nested matches, no repeated argument lists)
+description: Scala coding patterns: Chimney for case-class and sum-type mapping, no dropped Futures, no silent defaults for missing data, avoid default parameter values, no read-compat shims for regenerable persisted data, enums over stringly-typed values, validated primitives built with validate/parse not .trusted outside tests and DAO row parsing, primitive held in form state not constructed at submit, flat control flow (no nested matches, no repeated argument lists)
 ---
 
 Review the added/changed lines for the patterns below only. Report clear,
