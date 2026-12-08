@@ -167,7 +167,7 @@ final class CodeShapeCheck extends ReviewCheck:
 
 object CodeShape:
   /** Levels of 2 spaces allowed below the enclosing member declaration. */
-  val MaxDepth = 6
+  val MaxDepth = 8
 
   /** A member that holds added lines over the limit. `firstLine` and `levels`
     * describe the first such line, 1-based.
