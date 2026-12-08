@@ -94,6 +94,30 @@ object TelegramDAO {
         """.as(telegramReceiptParser.singleOpt)
   }
 
+  def findReceiptByReceiptIdForUser(receiptId: UUID, userId: UUID)(implicit
+      conn: Connection
+  ): Option[TelegramReceipt] = {
+    SQL"""
+        SELECT tr.telegram_receipt_id, tr.receipt_id, tr.chat_id, tr.expense_message_id, tr.created_at, tr.updated_at
+        FROM telegram_receipt tr
+        JOIN receipt r ON tr.receipt_id = r.id
+        WHERE tr.receipt_id = ${receiptId.toString}::UUID
+          AND r.user_id = ${userId.toString}::UUID
+        """.as(telegramReceiptParser.singleOpt)
+  }
+
+  def findReceiptByExpenseIdForUser(expenseId: UUID, userId: UUID)(implicit
+      conn: Connection
+  ): Option[TelegramReceipt] = {
+    SQL"""
+        SELECT tr.telegram_receipt_id, tr.receipt_id, tr.chat_id, tr.expense_message_id, tr.created_at, tr.updated_at
+        FROM telegram_receipt tr
+        JOIN receipt r ON tr.receipt_id = r.id
+        WHERE r.expense_id = ${expenseId.toString}::UUID
+          AND r.user_id = ${userId.toString}::UUID
+        """.as(telegramReceiptParser.singleOpt)
+  }
+
   def updateReceiptExpenseMessageId(id: UUID, messageId: Long, updatedAt: Instant)(implicit conn: Connection): Unit = {
     val _ = SQL"""
         UPDATE telegram_receipt

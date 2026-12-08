@@ -159,7 +159,7 @@ class UpsertTelegramWebAppExpenseActionTelegramSpec extends RepositorySpec with 
         newAction(telegramApi),
         userId = doc.userId,
         expenseId = expenseId,
-        receiptId = None,
+        receiptId = Some(doc.receiptId),
         amount = BigDecimal("20"),
         date = LocalDate.of(2026, 3, 5),
         merchantName = Some("Restaurant")
