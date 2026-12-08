@@ -299,6 +299,13 @@ class TelegramWebAppControllerSpec extends PlayPostgresSpec with MockitoSugar {
       status(GET(s"/telegram/webapp?receipt=$receiptId&dev_user_id=$userId")) must be(NOT_FOUND)
     }
 
+    "return NotFound for another user's Telegram receipt" in {
+      val owner = createUserId()
+      val other = createUserId()
+      val receiptId = createTelegramReceipt(owner, BigDecimal("12.50"), LocalDate.of(2026, 1, 15), "Coffee Shop")
+      status(GET(s"/telegram/webapp?receipt=$receiptId&dev_user_id=$other")) must be(NOT_FOUND)
+    }
+
     "return NotFound for an expense not created from a Telegram receipt" in {
       val userId = createUserId()
       val expenseId = createExpenseId(userId, BigDecimal("99.00"), LocalDate.of(2026, 3, 1), Some("Dinner"))
@@ -385,7 +392,15 @@ class TelegramWebAppControllerSpec extends PlayPostgresSpec with MockitoSugar {
       val userId = createUserId()
       val receiptId = createTelegramReceipt(userId, BigDecimal("25.00"), LocalDate.of(2026, 5, 10), "Supermarket")
       val body =
-        s"""{"receiptId":"$receiptId","amount":25.00,"date":"2026-05-10","merchantName":"Supermarket","category":"Groceries"}"""
+        s"""
+           |{
+           |  "receiptId": "$receiptId",
+           |  "amount": 25.00,
+           |  "date": "2026-05-10",
+           |  "merchantName": "Supermarket",
+           |  "category": "Groceries"
+           |}
+           |""".stripMargin
       val result = PUT(s"/telegram/webapp/expenses/${UUID.randomUUID()}?dev_user_id=$userId", body)
       status(result) must be(OK)
       contentAsString(result) must include("true")
@@ -399,7 +414,15 @@ class TelegramWebAppControllerSpec extends PlayPostgresSpec with MockitoSugar {
       val receiptId = createTelegramReceipt(userId, BigDecimal("9.99"), LocalDate.of(2026, 3, 10), "Bakery")
       val initData = signedInitData("test", telegramUserId)
       val body =
-        s"""{"receiptId":"$receiptId","amount":9.99,"date":"2026-03-10","merchantName":"Bakery","category":"Groceries"}"""
+        s"""
+           |{
+           |  "receiptId": "$receiptId",
+           |  "amount": 9.99,
+           |  "date": "2026-03-10",
+           |  "merchantName": "Bakery",
+           |  "category": "Groceries"
+           |}
+           |""".stripMargin
       val result =
         PUT(s"/telegram/webapp/expenses/${UUID.randomUUID()}", body, "X-Telegram-Init-Data" -> initData)
       status(result) must be(OK)
@@ -411,6 +434,84 @@ class TelegramWebAppControllerSpec extends PlayPostgresSpec with MockitoSugar {
       status(PUT(s"/telegram/webapp/expenses/${UUID.randomUUID()}?dev_user_id=$userId", body)) must be(
         UNPROCESSABLE_ENTITY
       )
+    }
+
+    "return UnprocessableEntity when receiptId is missing" in {
+      val userId = createUserId()
+      val body =
+        """
+          |{
+          |  "amount": 10.00,
+          |  "date": "2026-05-10",
+          |  "merchantName": "Shop"
+          |}
+          |""".stripMargin
+      val result = PUT(s"/telegram/webapp/expenses/${UUID.randomUUID()}?dev_user_id=$userId", body)
+      status(result) must be(UNPROCESSABLE_ENTITY)
+      contentAsJson(result) must be(Json.obj("error" -> "Receipt is required"))
+    }
+
+    "return UnprocessableEntity for a receipt that did not come from Telegram" in {
+      val userId = createUserId()
+      val receiptId = createParsedReceipt(userId, BigDecimal("10.00"), LocalDate.of(2026, 5, 10), "Shop")
+      val body =
+        s"""
+           |{
+           |  "receiptId": "$receiptId",
+           |  "amount": 10.00,
+           |  "date": "2026-05-10",
+           |  "merchantName": "Shop"
+           |}
+           |""".stripMargin
+      val result = PUT(s"/telegram/webapp/expenses/${UUID.randomUUID()}?dev_user_id=$userId", body)
+      status(result) must be(UNPROCESSABLE_ENTITY)
+      contentAsJson(result) must be(Json.obj("error" -> "Receipt did not come from Telegram"))
+    }
+
+    "return UnprocessableEntity for another user's Telegram receipt" in {
+      val owner = createUserId()
+      val other = createUserId()
+      val receiptId = createTelegramReceipt(owner, BigDecimal("10.00"), LocalDate.of(2026, 5, 10), "Shop")
+      val expenseId = UUID.randomUUID()
+      val body =
+        s"""
+           |{
+           |  "receiptId": "$receiptId",
+           |  "amount": 10.00,
+           |  "date": "2026-05-10",
+           |  "merchantName": "Shop"
+           |}
+           |""".stripMargin
+      val result = PUT(s"/telegram/webapp/expenses/$expenseId?dev_user_id=$other", body)
+      status(result) must be(UNPROCESSABLE_ENTITY)
+      contentAsJson(result) must be(Json.obj("error" -> "Receipt not found"))
+      app.injector.instanceOf[ExpensesRepository].find(id = expenseId, userId = other).futureValue must be(None)
+      app.injector
+        .instanceOf[ReceiptRepository]
+        .find(id = receiptId, userId = owner)
+        .futureValue
+        .flatMap(_.expenseId) must be(None)
+    }
+
+    "not overwrite an existing expense that was not created from the submitted receipt" in {
+      val userId = createUserId()
+      val receiptId = createTelegramReceipt(userId, BigDecimal("10.00"), LocalDate.of(2026, 5, 10), "Shop")
+      val expenseId = createExpenseId(userId, BigDecimal("42.00"), LocalDate.of(2026, 2, 1), Some("Original"))
+      val expenses = app.injector.instanceOf[ExpensesRepository]
+      val before = expenses.find(id = expenseId, userId = userId).futureValue
+      val body =
+        s"""
+           |{
+           |  "receiptId": "$receiptId",
+           |  "amount": 10.00,
+           |  "date": "2026-05-10",
+           |  "notes": "Changed"
+           |}
+           |""".stripMargin
+      val result = PUT(s"/telegram/webapp/expenses/$expenseId?dev_user_id=$userId", body)
+      status(result) must be(UNPROCESSABLE_ENTITY)
+      contentAsJson(result) must be(Json.obj("error" -> "Expense was not created from this Telegram receipt"))
+      expenses.find(id = expenseId, userId = userId).futureValue must be(before)
     }
 
     "return BadRequest when expense id is not a valid UUID" in {
