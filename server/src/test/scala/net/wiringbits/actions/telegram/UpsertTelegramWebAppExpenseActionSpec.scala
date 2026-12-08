@@ -190,6 +190,57 @@ class UpsertTelegramWebAppExpenseActionSpec extends RepositorySpec with Reposito
       repositories.expenses.find(expense.id, owner.id).futureValue.value must be(before)
     }
 
+    "return Left when another user submits a linked receipt with a new expense id" in withRepositories() {
+      implicit repositories =>
+        val owner = createUser().futureValue
+        val other = createUser().futureValue
+        val receipt = createReceipt(owner.id).futureValue
+        val ownerExpenseId = UUID.randomUUID()
+        upsert(
+          userId = owner.id,
+          expenseId = ownerExpenseId,
+          receiptId = Some(receipt.id),
+          amount = BigDecimal("10"),
+          merchantName = None,
+          category = None
+        ) must be(Right(()))
+        val before = repositories.expenses.find(ownerExpenseId, owner.id).futureValue.value
+
+        val result = upsert(
+          userId = other.id,
+          expenseId = UUID.randomUUID(),
+          receiptId = Some(receipt.id),
+          amount = BigDecimal("99"),
+          merchantName = Some(RandomData.randomString()),
+          category = None
+        )
+
+        result must be(Left(Error.Invalid("Receipt not found")))
+        repositories.expenses.find(ownerExpenseId, owner.id).futureValue.value must be(before)
+        repositories.expenses
+          .all(userId = other.id, from = None, to = None, unlinkedOnly = false)
+          .futureValue must be(empty)
+    }
+
+    "return Left and create nothing when the receipt does not exist" in withRepositories() { implicit repositories =>
+      val user = createUser().futureValue
+      val expenseId = UUID.randomUUID()
+
+      val result = upsert(
+        userId = user.id,
+        expenseId = expenseId,
+        receiptId = Some(UUID.randomUUID()),
+        amount = BigDecimal("10"),
+        merchantName = None,
+        category = None
+      )
+
+      result must be(Left(Error.Invalid("Receipt not found")))
+      repositories.expenses
+        .all(userId = user.id, from = None, to = None, unlinkedOnly = false)
+        .futureValue must be(empty)
+    }
+
     "return Left when merchant name exceeds 100 characters" in withRepositories() { implicit repositories =>
       val user = createUser().futureValue
 
