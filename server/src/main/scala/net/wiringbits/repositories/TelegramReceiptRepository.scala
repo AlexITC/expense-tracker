@@ -36,6 +36,18 @@ class TelegramReceiptRepository @Inject() (database: Database)(implicit ec: Data
     }
   }
 
+  def findByReceiptId(receiptId: UUID, userId: UUID): Future[Option[TelegramReceipt]] = Future {
+    database.withConnection { implicit conn =>
+      TelegramDAO.findReceiptByReceiptIdForUser(receiptId = receiptId, userId = userId)
+    }
+  }
+
+  def findByExpenseId(expenseId: UUID, userId: UUID): Future[Option[TelegramReceipt]] = Future {
+    database.withConnection { implicit conn =>
+      TelegramDAO.findReceiptByExpenseIdForUser(expenseId = expenseId, userId = userId)
+    }
+  }
+
   def updateExpenseMessageId(id: UUID, messageId: Long): Future[Unit] = Future {
     database.withTransaction { implicit conn =>
       TelegramDAO.updateReceiptExpenseMessageId(id, messageId, clock.instant())

@@ -57,6 +57,89 @@ class TelegramReceiptRepositorySpec extends RepositorySpec with RepositoryUtils 
     }
   }
 
+  "findByReceiptId for a user" should {
+    "return the record for the receipt owner" in withRepositories() { implicit repositories =>
+      val user = createUser().futureValue
+      val receipt = createReceipt(user.id).futureValue
+      val id = UUID.randomUUID()
+      repositories.telegramReceipt.create(id, receipt.id, chatId = 55555L).futureValue
+
+      val result = repositories.telegramReceipt.findByReceiptId(receiptId = receipt.id, userId = user.id).futureValue
+      result.map(_.telegramReceiptId) must be(Some(id))
+    }
+
+    "return None for another user's receipt" in withRepositories() { implicit repositories =>
+      val owner = createUser().futureValue
+      val other = createUser().futureValue
+      val receipt = createReceipt(owner.id).futureValue
+      repositories.telegramReceipt.create(UUID.randomUUID(), receipt.id, chatId = 55555L).futureValue
+
+      repositories.telegramReceipt
+        .findByReceiptId(receiptId = receipt.id, userId = other.id)
+        .futureValue must be(None)
+    }
+
+    "return None when the receipt has no telegram record" in withRepositories() { implicit repositories =>
+      val user = createUser().futureValue
+      val receipt = createReceipt(user.id).futureValue
+
+      repositories.telegramReceipt
+        .findByReceiptId(receiptId = receipt.id, userId = user.id)
+        .futureValue must be(None)
+    }
+  }
+
+  "findByExpenseId for a user" should {
+    "return the record when the owner's expense is linked to a telegram receipt" in withRepositories() {
+      implicit repositories =>
+        val user = createUser().futureValue
+        val receipt = createReceipt(user.id).futureValue
+        val expense = createExpense(user.id).futureValue
+        val id = UUID.randomUUID()
+        repositories.telegramReceipt.create(id, receipt.id, chatId = 55555L).futureValue
+        repositories.receipts.linkToExpense(id = receipt.id, userId = user.id, expenseId = expense.id).futureValue
+
+        val result =
+          repositories.telegramReceipt.findByExpenseId(expenseId = expense.id, userId = user.id).futureValue
+        result.map(_.telegramReceiptId) must be(Some(id))
+    }
+
+    "return None for another user" in withRepositories() { implicit repositories =>
+      val owner = createUser().futureValue
+      val other = createUser().futureValue
+      val receipt = createReceipt(owner.id).futureValue
+      val expense = createExpense(owner.id).futureValue
+      repositories.telegramReceipt.create(UUID.randomUUID(), receipt.id, chatId = 55555L).futureValue
+      repositories.receipts.linkToExpense(id = receipt.id, userId = owner.id, expenseId = expense.id).futureValue
+
+      repositories.telegramReceipt
+        .findByExpenseId(expenseId = expense.id, userId = other.id)
+        .futureValue must be(None)
+    }
+
+    "return None when the linked receipt has no telegram record" in withRepositories() { implicit repositories =>
+      val user = createUser().futureValue
+      val receipt = createReceipt(user.id).futureValue
+      val expense = createExpense(user.id).futureValue
+      repositories.receipts.linkToExpense(id = receipt.id, userId = user.id, expenseId = expense.id).futureValue
+
+      repositories.telegramReceipt
+        .findByExpenseId(expenseId = expense.id, userId = user.id)
+        .futureValue must be(None)
+    }
+
+    "return None for an expense without a linked receipt" in withRepositories() { implicit repositories =>
+      val user = createUser().futureValue
+      val receipt = createReceipt(user.id).futureValue
+      val expense = createExpense(user.id).futureValue
+      repositories.telegramReceipt.create(UUID.randomUUID(), receipt.id, chatId = 55555L).futureValue
+
+      repositories.telegramReceipt
+        .findByExpenseId(expenseId = expense.id, userId = user.id)
+        .futureValue must be(None)
+    }
+  }
+
   "updateExpenseMessageId" should {
     "set the expense_message_id" in withRepositories() { implicit repositories =>
       val user = createUser().futureValue
