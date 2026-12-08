@@ -44,7 +44,7 @@ flow(OrcaArgs(args).copy(target = RunTarget.Worktree)):
           coderSession = session,
           reviewers = allReviewers(claude.sonnet),
           task = task,
-          checks = List(CommitMessageCheck())
+          checks = List(CommitMessageCheck(), CodeShapeCheck())
         )
 
   val finalFixer = codingAgent.session("final-fixer", seed = plan.brief)
@@ -55,7 +55,7 @@ flow(OrcaArgs(args).copy(target = RunTarget.Worktree)):
       reviewers = allReviewers(claude.sonnet),
       task = Task(Title("The whole planned change"), plan.brief),
       diff = ReviewDiff.WholeRun,
-      checks = List(CommitMessageCheck()),
+      checks = List(CommitMessageCheck(), CodeShapeCheck()),
       maxFixTurns = 5,
       priorOpenFindings = taskOpenFindings.flatMap(_.findings)
     )
