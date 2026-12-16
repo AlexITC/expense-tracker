@@ -153,12 +153,13 @@ class ExpensesControllerSpec extends PlayPostgresSpec with LoginUtils with Expen
     }
 
     "label a row-linked expense with bank name and last4 when the account has no alias" in withApiClient {
-      implicit client => createVerifyLoginUser(tokenGenerator).futureValue
-      val userId = client.currentUser.futureValue.id
-      val expenseId = client.createExpense(createRequest()).futureValue.id
-      linkToNewRow(userId, expenseId)
+      implicit client =>
+        createVerifyLoginUser(tokenGenerator).futureValue
+        val userId = client.currentUser.futureValue.id
+        val expenseId = client.createExpense(createRequest()).futureValue.id
+        linkToNewRow(userId, expenseId)
 
-      client.getExpenses.futureValue.data.map(_.bankSource) must be(List(Some("Test Bank ••••0000 · Test row")))
+        client.getExpenses.futureValue.data.map(_.bankSource) must be(List(Some("Test Bank ••••0000 · Test row")))
     }
 
     "not label expenses without a linked row" in withApiClient { implicit client =>
