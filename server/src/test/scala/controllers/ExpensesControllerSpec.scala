@@ -13,7 +13,7 @@ import net.wiringbits.apis.{EmailApi, ReCaptchaApi}
 import net.wiringbits.common.models.Captcha
 import net.wiringbits.models.documents.{DocumentKind, DocumentStatus}
 import net.wiringbits.models.jobs.{BackgroundJobPayload, BackgroundJobStatus, BackgroundJobType}
-import net.wiringbits.repositories.{DocumentsRepository, ReceiptRepository}
+import net.wiringbits.repositories.{BankStatementRepository, DocumentsRepository, ReceiptRepository}
 import net.wiringbits.repositories.models.{BackgroundJobData, BankStatementRow, Document, Receipt}
 import net.wiringbits.services.BlobStorage
 import net.wiringbits.util.TokenGenerator
@@ -137,6 +137,59 @@ class ExpensesControllerSpec extends PlayPostgresSpec with LoginUtils with Expen
       client.getExpensesFiltered(None, None, unlinkedOnly = false).futureValue.data.map(_.id).toSet must be(
         Set(linkedId, unlinkedId)
       )
+    }
+
+    "label a row-linked expense with the account alias and row description" in withApiClient { implicit client =>
+      createVerifyLoginUser(tokenGenerator).futureValue
+      val userId = client.currentUser.futureValue.id
+      val expenseId = client.createExpense(createRequest()).futureValue.id
+      val (stmtId, _) = linkToNewStatementRow(userId, expenseId)
+      app.injector
+        .instanceOf[BankStatementRepository]
+        .setAccountAlias(stmtId, userId, "Travel card", Instant.now())
+        .futureValue
+
+      client.getExpenses.futureValue.data.map(_.bankSource) must be(List(Some("Travel card · Test row")))
+    }
+
+    "label a row-linked expense with bank name and last4 when the account has no alias" in withApiClient {
+      implicit client => createVerifyLoginUser(tokenGenerator).futureValue
+      val userId = client.currentUser.futureValue.id
+      val expenseId = client.createExpense(createRequest()).futureValue.id
+      linkToNewRow(userId, expenseId)
+
+      client.getExpenses.futureValue.data.map(_.bankSource) must be(List(Some("Test Bank ••••0000 · Test row")))
+    }
+
+    "not label expenses without a linked row" in withApiClient { implicit client =>
+      createVerifyLoginUser(tokenGenerator).futureValue
+      val userId = client.currentUser.futureValue.id
+      val receiptExpenseId = client.createExpense(createRequest(BigDecimal("10.00"))).futureValue.id
+      val bareExpenseId = client.createExpense(createRequest(BigDecimal("20.00"))).futureValue.id
+      val receiptId = createLinkedReceipt(userId, receiptExpenseId)
+
+      val byId = client.getExpenses.futureValue.data.map(e => e.id -> e).toMap
+      byId(receiptExpenseId).bankSource must be(None)
+      byId(receiptExpenseId).receiptIds must be(List(receiptId))
+      byId(bareExpenseId).bankSource must be(None)
+    }
+
+    "not use another user's alias for the same account" in withApiClient { implicit client =>
+      createVerifyLoginUser(tokenGenerator).futureValue
+      val userId = client.currentUser.futureValue.id
+      val expenseId = client.createExpense(createRequest()).futureValue.id
+      linkToNewRow(userId, expenseId)
+
+      val client2 = buildClient()
+      createVerifyLoginUser(tokenGenerator)(using executionContext, client2).futureValue
+      val otherUserId = client2.currentUser.futureValue.id
+      val otherStmtId = createBankStatement(otherUserId)
+      app.injector
+        .instanceOf[BankStatementRepository]
+        .setAccountAlias(otherStmtId, otherUserId, "Other user card", Instant.now())
+        .futureValue
+
+      client.getExpenses.futureValue.data.map(_.bankSource) must be(List(Some("Test Bank ••••0000 · Test row")))
     }
   }
 
@@ -781,7 +834,11 @@ class ExpensesControllerSpec extends PlayPostgresSpec with LoginUtils with Expen
   private def fullUpdateSplit(amount: BigDecimal)(using client: ApiClient): List[UpdateExpense.Split] =
     fullSplit(amount).futureValue.map(s => UpdateExpense.Split(s.categoryId, s.amount))
 
-  private def linkToNewRow(userId: UUID, expenseId: UUID)(using client: ApiClient): UUID = {
+  private def linkToNewRow(userId: UUID, expenseId: UUID)(using client: ApiClient): UUID =
+    linkToNewStatementRow(userId, expenseId)._2
+
+  /** Like `linkToNewRow`, also returning the statement id: (stmtId, rowId). */
+  private def linkToNewStatementRow(userId: UUID, expenseId: UUID)(using client: ApiClient): (UUID, UUID) = {
     val rowId = UUID.randomUUID()
     val now = Instant.now()
     val stmtId = createBankStatementWithRows(
@@ -803,7 +860,7 @@ class ExpensesControllerSpec extends PlayPostgresSpec with LoginUtils with Expen
         )
     )
     client.linkRowToExpense(stmtId, rowId, LinkRowToExpense.Request(expenseId)).futureValue
-    rowId
+    (stmtId, rowId)
   }
 
   /** Creates a receipt directly (no upload / Textract) and links it to the expense. */

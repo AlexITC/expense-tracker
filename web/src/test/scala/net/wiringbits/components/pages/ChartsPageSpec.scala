@@ -27,7 +27,8 @@ class ChartsPageSpec extends AnyWordSpec {
       merchantName = merchantName,
       notes = None,
       splits = Nil,
-      createdAt = Instant.now()
+      createdAt = Instant.now(),
+      bankSource = None
     )
 
   "monthly" should {

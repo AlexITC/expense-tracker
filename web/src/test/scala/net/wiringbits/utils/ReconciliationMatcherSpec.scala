@@ -75,7 +75,8 @@ class ReconciliationMatcherSpec extends AnyWordSpec {
       splits = splits,
       createdAt = Instant.now(),
       receiptIds = receiptIds,
-      rowIds = rowIds
+      rowIds = rowIds,
+      bankSource = None
     )
 
   private def makeReceipt(

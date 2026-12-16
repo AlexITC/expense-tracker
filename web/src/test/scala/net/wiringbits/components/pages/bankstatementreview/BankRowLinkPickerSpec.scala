@@ -55,7 +55,8 @@ class BankRowLinkPickerSpec extends AnyWordSpec with ReactTestDom {
       notes = notes,
       splits = categoryId.map(id => GetExpenses.Response.Split(UUID.randomUUID(), id, BigDecimal("12.34"))).toList,
       createdAt = Instant.EPOCH,
-      receiptIds = receiptIds
+      receiptIds = receiptIds,
+      bankSource = None
     )
 
   // Stubbed futures are already completed, so the parasitic context resolves them synchronously inside act.

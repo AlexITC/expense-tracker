@@ -29,7 +29,8 @@ object GetExpenses {
         splits: List[Split],
         createdAt: Instant,
         receiptIds: List[UUID] = Nil,
-        rowIds: List[UUID] = Nil
+        rowIds: List[UUID] = Nil,
+        bankSource: Option[String]
     )
     implicit val expenseFormat: Format[Expense] = Json.format[Expense]
     implicit val expenseSchema: Schema[Expense] = Schema.derived[Expense].name(Schema.SName("GetExpensesExpense"))

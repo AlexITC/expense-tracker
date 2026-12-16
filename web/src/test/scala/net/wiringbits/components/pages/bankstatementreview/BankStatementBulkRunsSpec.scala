@@ -173,7 +173,8 @@ class BankStatementBulkRunsSpec extends AnyWordSpec {
         merchantName = None,
         notes = None,
         splits = List(GetExpenses.Response.Split(UUID.randomUUID(), categoryId, BigDecimal("120.00"))),
-        createdAt = Instant.now()
+        createdAt = Instant.now(),
+        bankSource = None
       )
 
     "link a matched expense only once per run" in {

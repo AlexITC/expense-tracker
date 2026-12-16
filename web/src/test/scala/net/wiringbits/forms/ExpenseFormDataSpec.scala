@@ -81,7 +81,8 @@ class ExpenseFormDataSpec extends AnyWordSpec {
       merchantName = merchantId.flatMap(_ => merchantName),
       notes = notes,
       splits = splits,
-      createdAt = Instant.EPOCH
+      createdAt = Instant.EPOCH,
+      bankSource = None
     )
 
   "initial" should {

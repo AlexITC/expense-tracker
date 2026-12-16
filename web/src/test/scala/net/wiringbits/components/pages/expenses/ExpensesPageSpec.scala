@@ -31,7 +31,8 @@ class ExpensesPageSpec extends AnyWordSpec {
       merchantName = None,
       notes = None,
       splits = splits,
-      createdAt = Instant.now()
+      createdAt = Instant.now(),
+      bankSource = None
     )
 
   "sortExpenses" should {
