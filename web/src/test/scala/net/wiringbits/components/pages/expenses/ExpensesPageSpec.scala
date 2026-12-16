@@ -20,7 +20,8 @@ class ExpensesPageSpec extends AnyWordSpec {
       amount: BigDecimal,
       date: LocalDate = LocalDate.of(2024, 1, 1),
       time: Option[LocalTime] = None,
-      splits: List[Split] = Nil
+      splits: List[Split] = Nil,
+      bankSource: Option[String] = None
   ): GetExpenses.Response.Expense =
     GetExpenses.Response.Expense(
       id = UUID.randomUUID(),
@@ -32,8 +33,21 @@ class ExpensesPageSpec extends AnyWordSpec {
       notes = None,
       splits = splits,
       createdAt = Instant.now(),
-      bankSource = None
+      bankSource = bankSource
     )
+
+  "matchesSearch" should {
+    "match a query against the bank source label" in {
+      val e = expense(BigDecimal("1"), bankSource = Some("Test Bank ••••1234"))
+      ExpenseList.matchesSearch(e, "test bank", Nil) must be(true)
+      ExpenseList.matchesSearch(e, "1234", Nil) must be(true)
+    }
+
+    "not match a bank source query when bankSource is None" in {
+      val e = expense(BigDecimal("1"))
+      ExpenseList.matchesSearch(e, "test bank", Nil) must be(false)
+    }
+  }
 
   "sortExpenses" should {
     "sort by date descending, breaking ties by time descending with None last" in {
