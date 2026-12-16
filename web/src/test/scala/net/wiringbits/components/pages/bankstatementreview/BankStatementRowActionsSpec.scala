@@ -49,7 +49,8 @@ class BankStatementRowActionsSpec extends AnyWordSpec {
       merchantName = None,
       notes = None,
       splits = Nil,
-      createdAt = Instant.EPOCH
+      createdAt = Instant.EPOCH,
+      bankSource = None
     )
 
   private def statement(rows: List[GetBankStatement.StatementRowData]): GetBankStatement.Response =

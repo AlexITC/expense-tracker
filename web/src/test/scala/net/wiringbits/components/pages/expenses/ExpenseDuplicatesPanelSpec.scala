@@ -45,7 +45,8 @@ class ExpenseDuplicatesPanelSpec extends AnyWordSpec with ReactTestDom {
       merchantName = None,
       notes = None,
       splits = Nil,
-      createdAt = Instant.EPOCH
+      createdAt = Instant.EPOCH,
+      bankSource = None
     )
 
   private val candidate =

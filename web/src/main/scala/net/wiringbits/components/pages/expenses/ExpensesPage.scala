@@ -141,6 +141,21 @@ object ExpenseList {
   def formatAmount(amount: BigDecimal): String =
     amount.setScale(2, BigDecimal.RoundingMode.HALF_UP).underlying.toPlainString
 
+  // q must already be trimmed and lower-cased.
+  def matchesSearch(
+      e: GetExpenses.Response.Expense,
+      q: String,
+      categories: List[GetCategories.Response.Category]
+  ): Boolean =
+    e.merchantName.exists(_.toLowerCase.contains(q)) ||
+      e.notes.exists(_.toLowerCase.contains(q)) ||
+      e.bankSource.exists(_.toLowerCase.contains(q)) ||
+      e.date.toString.contains(q) ||
+      formatAmount(e.amount).contains(q) ||
+      e.splits
+        .flatMap(s => categories.find(_.id == s.categoryId))
+        .exists(_.name.toLowerCase.contains(q))
+
   def applyDeletedIds(
       expenses: List[GetExpenses.Response.Expense],
       deletedIds: Set[UUID]
@@ -695,15 +710,7 @@ object ExpenseList {
       if (filterText.trim.isEmpty) dateFilteredExpenses
       else {
         val q = filterText.trim.toLowerCase
-        dateFilteredExpenses.filter { e =>
-          e.merchantName.exists(_.toLowerCase.contains(q)) ||
-          e.notes.exists(_.toLowerCase.contains(q)) ||
-          e.date.toString.contains(q) ||
-          formatAmount(e.amount).contains(q) ||
-          e.splits
-            .flatMap(s => categories.find(_.id == s.categoryId))
-            .exists(_.name.toLowerCase.contains(q))
-        }
+        dateFilteredExpenses.filter(matchesSearch(_, q, categories))
       }
 
     val pageSize = 100
@@ -1031,7 +1038,19 @@ object ExpenseList {
                   flexShrink = "0"
                 })
             }
-          )
+          ),
+          e.bankSource.fold[ReactElement](Fragment()) { label =>
+            mui
+              .Typography(label)
+              .title(label)
+              .sx(new CSSPropertiesUtils {
+                fontSize = "12.5px"
+                color = "var(--lc-text-2)"
+                whiteSpace = "nowrap"
+                overflow = "hidden"
+                textOverflow = "ellipsis"
+              })
+          }
         )
 
         val categoryCell: ReactElement = firstCat.fold[ReactElement](Fragment()) { cat =>

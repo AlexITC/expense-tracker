@@ -483,7 +483,8 @@ class BankStatementReviewLogicSpec extends AnyWordSpec {
       merchantName = merchantName,
       notes = None,
       splits = splits,
-      createdAt = Instant.EPOCH
+      createdAt = Instant.EPOCH,
+      bankSource = None
     )
     def autoLink(e: GetExpenses.Response.Expense) = Some(ReconciliationMatcher.AutoLink(e.id))
 
@@ -555,7 +556,8 @@ class BankStatementReviewLogicSpec extends AnyWordSpec {
       notes = notes,
       splits = Nil,
       rowIds = rowIds,
-      createdAt = Instant.EPOCH
+      createdAt = Instant.EPOCH,
+      bankSource = None
     )
     // Same amount and date as the row, so all pass the plausible-match filter.
     val inWindow = (1 to 25).toList.map(_ => expense("20.00"))
@@ -1358,7 +1360,8 @@ class BankStatementReviewLogicSpec extends AnyWordSpec {
         merchantName = None,
         notes = None,
         splits = Nil,
-        createdAt = Instant.now()
+        createdAt = Instant.now(),
+        bankSource = None
       )
       val infos = Map(
         eligible.id -> info(RowRuleVerdict.NoRule, isReady = true),
@@ -1600,7 +1603,8 @@ class BankStatementReviewLogicSpec extends AnyWordSpec {
       merchantName = None,
       notes = None,
       splits = Nil,
-      createdAt = Instant.EPOCH
+      createdAt = Instant.EPOCH,
+      bankSource = None
     )
     def receipt() = GetReceipts.Response.Receipt(
       id = UUID.randomUUID(),

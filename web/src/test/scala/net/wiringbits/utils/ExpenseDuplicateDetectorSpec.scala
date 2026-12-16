@@ -31,7 +31,8 @@ class ExpenseDuplicateDetectorSpec extends AnyWordSpec {
       splits = Nil,
       createdAt = Instant.now(),
       receiptIds = if (hasReceipt) List(UUID.randomUUID()) else Nil,
-      rowIds = if (hasRow) List(UUID.randomUUID()) else Nil
+      rowIds = if (hasRow) List(UUID.randomUUID()) else Nil,
+      bankSource = None
     )
 
   private def survivor(
